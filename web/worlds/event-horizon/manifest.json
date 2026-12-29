@@ -1,0 +1,20 @@
+{
+  "id": "event-horizon",
+  "version": "1.0.0-rc.1",
+  "source": "AI-Soccer-3D",
+  "author": "AI-Soccer-3D / Codex",
+  "rights": "Project assets. Redistribution terms to be specified by the project owner.",
+  "dependencies": { "three": "0.170.0 (MIT)" },
+  "externalAssets": [],
+  "seed": 4217,
+  "up": "+Y",
+  "units": "metres",
+  "origin": [0,0,0],
+  "clearRadius": 55,
+  "camera": { "position": [0,0,0], "lookAt": [16,35,-100], "verticalFov": 54, "near": 0.24, "far": 850 },
+  "skyRadius": 490,
+  "lensDirection": [0.22,0.417,-1],
+  "stationClipSeconds": 48,
+  "fleetOrbitSeconds": 36,
+  "relayOrbitSeconds": 120
+}

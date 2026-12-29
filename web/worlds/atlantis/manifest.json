@@ -1,0 +1,16 @@
+{
+  "id": "atlantis",
+  "version": "1.0.0-rc.1",
+  "source": "AI-Soccer-3D",
+  "author": "AI-Soccer-3D / Codex",
+  "rights": "Project assets. Redistribution terms to be specified by the project owner.",
+  "dependencies": { "three": "0.170.0 (MIT)" },
+  "externalAssets": [],
+  "seed": 731,
+  "up": "+Y",
+  "units": "metres",
+  "origin": [0,0,0],
+  "clearRadius": 55,
+  "camera": { "position": [0,19,15], "lookAt": [15,41,-100], "verticalFov": 54, "near": 0.24, "far": 850 },
+  "whaleOrbitSeconds": 72
+}

@@ -1,0 +1,8 @@
+build*/
+web/node_modules/
+web/dist/
+web/*.jpg
+release/
+*.zip
+replays/
+*.log

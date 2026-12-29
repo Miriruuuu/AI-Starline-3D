@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>STARLINE · 星轨竞速</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <div id="tags"></div>
+    <div id="app"></div>
+
+    <div id="hud" hidden>
+      <div id="stats"></div>
+      <div id="ranks"></div>
+      <div id="progress"></div>
+      <div id="notice"></div>
+      <div id="combat" hidden></div>
+      <div id="radar"><i id="boundary" hidden></i><b id="ring"></b><b id="dot"></b></div>
+      <div id="speed">
+        <strong id="v"></strong> km/h
+        <div id="fuel"><div id="level"></div></div>
+        <span id="state"></span>
+      </div>
+      <div id="guide"></div>
+      <div id="target"></div>
+    </div>
+
+    <div id="tools" hidden>
+      <button id="hudSound">音效　开</button>
+      <button id="pause" hidden>暂停　Esc</button>
+    </div>
+
+    <div id="panel" hidden></div>
+
+    <div id="replay" hidden>
+      <small id="stamp"></small>
+      <input type="range" min="0" id="seek" />
+      <button id="resume">播放</button>
+      <button id="single">单步</button>
+      <button id="rate">1×</button>
+      <button id="follow">切人</button>
+      <button id="free">自由相机</button>
+      <button id="exit">退出</button>
+    </div>
+
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>

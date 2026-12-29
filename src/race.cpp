@@ -1,0 +1,239 @@
+#include "starline/core.hpp"
+namespace star {
+Race::Race(const Track &t, Config c) : tr(t), cfg(c), combat(c.mode == "battle") {
+  if (std::find(t.modes.begin(), t.modes.end(), c.mode) == t.modes.end() || c.hero < 0 || c.hero > 7 ||
+      c.rotation < 0 || c.rotation > 7 || c.laps < 1 || c.laps > 3 || c.interval < 1 || c.interval > 120)
+    throw std::runtime_error("invalid rules");
+  if (c.contest || !combat)
+    cfg.assist = false;
+  for (int i = 0; i < (c.mode == "solo" ? 1 : 8); i++) {
+    Player p;
+    p.i = i;
+    p.id = (c.hero + i) % 8;
+    p.slot = (i + c.rotation) % 8;
+    p.x = t.grid[p.slot][0];
+    p.y = t.grid[p.slot][1];
+    p.cd = .42 + i * .087;
+    players.push_back(p);
+  }
+}
+vector<int> Race::rank() const {
+  vector<int> order;
+  for (auto &p : players)
+    order.push_back(p.i);
+  std::stable_sort(order.begin(), order.end(), [&](int i, int j) {
+    const auto &a = players[i], &b = players[j];
+    return a.s == b.s ? a.done < b.done : a.s > b.s;
+  });
+  return order;
+}
+Commands Race::bots() const {
+  Commands result{};
+  for (auto &p : players) {
+    if (p.done)
+      continue;
+    auto &n = tr.at(p.s + p.v * .29);
+    auto g = tr.next(p.s);
+    int style = cfg.strategy[p.i];
+    double skill = style == 1 ? 2 : style == 2 ? 7 : style == 3 ? 6 : p.i;
+    double now = time() + dt, a = skill * 2.4 + now * .54 + (cfg.seed % 10007) * .017;
+    double b = clamp(1 - tr.wrap(g.s - p.s) / 82, 0., 1.) * (.4 + skill * .08);
+    double x = cos(a) * 5 * (1 - b) + g.x * b, y = sin(a) * 5 * (1 - b) + g.y * b;
+    if (style == 1)
+      x = y = 0;
+    if (style == 3) {
+      double closest = 44;
+      for (auto &q : players) {
+        double d = tr.delta(q.s - p.s);
+        if (!q.done && d > 2 && d < closest) {
+          closest = d;
+          x = q.x + q.vx * .12;
+          y = q.y + q.vy * .12;
+        }
+      }
+    }
+    double assist = .44 + skill * .042;
+    result[p.i] = {((x - p.x) * 3.7 - p.vx * 2.1 + n.kx * p.v * p.v * assist) / 48,
+                   ((y - p.y) * 3.7 - p.vy * 2.1 + n.ky * p.v * p.v * assist) / 48,
+                   style != 1 && p.energy > 12 && sin(now * (.77 + skill * .045) + a) > 1.02 - .13 * skill,
+                   hypot(n.kx, n.ky) * p.v * p.v > 66 && skill > 4, combat && style != 1};
+  }
+  return result;
+}
+void Race::fly(Player &p, PilotAction a, double leader) {
+  if (p.energy <= 0)
+    p.lock = true;
+  if (p.energy >= 26)
+    p.lock = false;
+  p.boost = a.boost && !p.lock && p.energy > 0;
+  p.brake = a.brake;
+  p.energy = clamp(p.energy + (p.boost ? -21 : 8) * dt, 0., 100.);
+  p.charge = max(0., p.charge - dt);
+  p.hit = max(0., p.hit - dt);
+  p.catchup = cfg.assist ? clamp((leader - p.s - 22) / 83, 0., 1.) : 0;
+  double top = p.brake ? 24 : p.charge ? 91 : p.boost ? 80 + 5 * p.catchup : 51 + 13 * p.catchup;
+  p.v += clamp(top - p.v, -dt * (p.brake ? 58 : 14), dt * (p.charge ? 76 : p.boost ? 42 : 27));
+  auto &n = tr.at(p.s);
+  double bend = max(.48, 1 - p.x * n.kx - p.y * n.ky);
+  double lateral = p.v * p.v / bend * (1 - clamp(1 - p.v / 83, .15, .82)),
+         drag = p.brake ? 5.4 : 2.36 - .64 * hypot(a.x, a.y);
+  p.vx += (a.x * 48 - drag * p.vx - n.kx * lateral) * dt;
+  p.vy += (a.y * 48 - drag * p.vy - n.ky * lateral) * dt;
+  p.x += p.vx * dt;
+  p.y += p.vy * dt;
+  double r = hypot(p.x, p.y),
+         room = tr.radius - 1.24 - (combat ? tr.squeeze(p.s + p.v * dt / bend, time()) : 0);
+  if (r > room) {
+    double x = p.x / r, y = p.y / r, v = max(0., x * p.vx + y * p.vy);
+    p.x = x * room;
+    p.y = y * room;
+    p.vx -= 1.63 * x * v;
+    p.vy -= 1.63 * y * v;
+    if (v > 2.2 && !p.hit) {
+      double before = p.v;
+      p.hit = .24;
+      p.hits++;
+      p.v = max(16., p.v - min(30., v * .83));
+      emit("hit", p, -1, before - p.v);
+    }
+  }
+  double old = p.s;
+  auto g = tr.next(old);
+  p.s += p.v * dt / bend;
+  if (tr.wrap(g.s - old) <= p.s - old && hypot(p.x - g.x, p.y - g.y) < 3.85) {
+    double before = p.energy;
+    p.energy = min(100., p.energy + 24);
+    p.charge = .84;
+    p.rings++;
+    emit("gate", p, -1, p.energy - before);
+  }
+  while (p.s >= (p.laps.size() + tr.planes[p.plane]) * tr.length) {
+    if (++p.plane < int(tr.planes.size()))
+      continue;
+    p.plane = 0;
+    double finish = (p.laps.size() + 1) * tr.length;
+    double at = time() - (p.s - finish) / (p.s - old) * dt;
+    p.laps.push_back(at - p.last);
+    p.last = at;
+    if (int(p.laps.size()) == cfg.laps) {
+      p.done = at;
+      p.s = finish;
+    }
+    emit("lap", p);
+    if (p.done)
+      emit("finish", p);
+    break;
+  }
+}
+void Race::resolve(Player &a, Player &b, int pass) {
+  double gap = tr.delta(b.s - a.s);
+  if (std::abs(gap) >= 3.25)
+    return;
+  double x = b.x - a.x, y = b.y - a.y, d = hypot(x, y), w = 2.95 * sqrt(1 - (gap / 3.25) * (gap / 3.25));
+  if (d >= w)
+    return;
+  double nx = d ? x / d : 1, ny = d ? y / d : 0, push = (w - d) * .5;
+  a.x -= nx * push;
+  a.y -= ny * push;
+  b.x += nx * push;
+  b.y += ny * push;
+  auto &next = contacts[a.i * 8 + b.i];
+  if (pass || tick < next)
+    return;
+  next = tick + 46;
+  double force = clamp(((a.vx - b.vx) * nx + (a.vy - b.vy) * ny) * .78 + 4, 3., 15.);
+  a.vx -= nx * force;
+  a.vy -= ny * force;
+  b.vx += nx * force;
+  b.vy += ny * force;
+  auto &rear = gap > 0 ? a : b;
+  auto &front = gap > 0 ? b : a;
+  double loss = min(7., max(0., rear.v - front.v) * .32);
+  rear.v -= loss;
+  front.v += loss * .35;
+  a.bumps++;
+  b.bumps++;
+  emit("contact", a, b.i);
+}
+void Race::battle(const Commands &cmd) {
+  double rooms[8]{};
+  for (auto &p : players)
+    if (!p.done) {
+      for (auto q : {&p.cd, &p.shield, &p.flinch, &p.flash})
+        *q = max(0., *q - dt);
+      if (!p.cd && cmd[p.i].fire) {
+        double angle = time() * 1.6 + p.i;
+        for (int j = -2; j <= 2; j++) {
+          double x = cos(angle) * j, y = sin(angle) * j;
+          shots.push_back(
+              {p.i, p.s + .9, p.x + x * .5, p.y + y * .5, x * 4 + p.vx * .13, y * 4 + p.vy * .13, .88});
+        }
+        p.cd = .91;
+        p.flash = .115;
+        emit("fire", p);
+      }
+      rooms[p.i] = tr.radius - 1.24 - tr.squeeze(p.s, time());
+    }
+  for (int pass = 0; pass < 5; pass++) {
+    for (auto &a : players)
+      if (!a.done)
+        for (auto &b : players)
+          if (!b.done && b.i > a.i)
+            resolve(a, b, pass);
+    for (auto &p : players)
+      if (!p.done) {
+        double r = hypot(p.x, p.y);
+        if (r > rooms[p.i]) {
+          p.x *= rooms[p.i] / r;
+          p.y *= rooms[p.i] / r;
+        }
+      }
+  }
+  for (int i = int(shots.size()) - 1; i >= 0; i--) {
+    auto &b = shots[i];
+    b.life -= dt;
+    b.s += 147 * dt;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    if (b.life <= 0 || hypot(b.x, b.y) > tr.radius - tr.squeeze(b.s, time())) {
+      shots.erase(shots.begin() + i);
+      continue;
+    }
+    for (auto &p : players) {
+      if (p.done || p.i == b.owner || std::abs(tr.delta(b.s - p.s)) > 1.65)
+        continue;
+      double x = p.x - b.x, y = p.y - b.y;
+      if (hypot(x, y) > 1.56)
+        continue;
+      if (!p.shield) {
+        double a = hypot(x, y) > .01 ? atan2(y, x) : time() * 4;
+        p.vx += cos(a) * 10;
+        p.vy += sin(a) * 10;
+        p.v = max(19., p.v - 11);
+        p.shield = 1.05;
+        p.flinch = .32;
+        players[b.owner].tags++;
+        p.received++;
+        emit("strike", p, b.owner);
+      }
+      shots.erase(shots.begin() + i);
+      break;
+    }
+  }
+}
+void Race::step(const Commands &inputs) {
+  ++tick;
+  events.clear();
+  double leader = 0;
+  for (auto &p : players)
+    leader = max(leader, p.s);
+  Commands cmd{};
+  for (auto &p : players)
+    if (!p.done) {
+      cmd[p.i] = inputs[p.i].valid();
+      fly(p, cmd[p.i], leader);
+    }
+  if (combat)
+    battle(cmd);
+}
+} // namespace star

@@ -1,0 +1,164 @@
+#include "starline/core.hpp"
+#include <fstream>
+#include <json.hpp>
+namespace star {
+using J = nlohmann::json;
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Vec, x, y, z)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Node, c, t, r, u, s, kx, ky)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Gate, s, x, y)
+string checksum(const string &data) {
+  uint64_t h = 14695981039346656037ull;
+  for (unsigned char c : data)
+    h = (h ^ c) * 1099511628211ull;
+  return std::to_string(h);
+}
+static void check(bool ok, string msg) {
+  if (!ok)
+    throw std::runtime_error("track: " + msg);
+}
+// Closed centripetal Catmull-Rom. Resample by arc length, then transport
+// the starting right vector and distribute residual seam roll over the lap.
+static void generate(Track &tr, vector<Vec> pts, int n) {
+  int m = pts.size();
+  check(m >= 6 && m <= 4096, "points");
+  auto curve = [&](double u) {
+    double t = u * m;
+    int i = int(t);
+    t -= i;
+    Vec a = pts[(i + m - 1) % m], b = pts[i % m], c = pts[(i + 1) % m], d = pts[(i + 2) % m];
+    double l = sqrt((b - a).norm()), k = sqrt((c - b).norm()), r = sqrt((d - c).norm());
+    check(min(l, min(k, r)) > .01, "repeated points");
+    auto tangent = [](Vec a, Vec b, Vec c, double x, double y) {
+      return (b - a) * (1 / x) - (c - a) * (1 / (x + y)) + (c - b) * (1 / y);
+    };
+    Vec v = tangent(a, b, c, l, k) * k, w = tangent(b, c, d, k, r) * k;
+    return b + v * t + ((c - b) * 3 - v * 2 - w) * (t * t) + ((b - c) * 2 + v + w) * (t * t * t);
+  };
+  constexpr int div = 6400;
+  vector<double> arc{0};
+  Vec old = curve(0);
+  for (int i = 1; i <= div; i++) {
+    auto p = curve(i / double(div));
+    arc.push_back(arc.back() + (p - old).norm());
+    old = p;
+  }
+  tr.length = arc.back();
+  auto &ns = tr.nodes;
+  for (int i = 0; i <= n; i++) {
+    double s = tr.length * i / n;
+    int j = clamp(int(std::lower_bound(arc.begin(), arc.end(), s) - arc.begin()), 1, div);
+    double u = (j - 1 + (s - arc[j - 1]) / (arc[j] - arc[j - 1])) / div;
+    auto t = (curve(min(1., u + .0001)) - curve(max(0., u - .0001))).unit();
+    Vec right;
+    if (!i)
+      right = t.cross({0, 1, 0}).unit();
+    else {
+      auto last = ns.back();
+      auto axis = last.t.cross(t);
+      right = last.r;
+      if (axis.norm() > 1e-10)
+        right = right.rotate(axis.unit(), acos(clamp(last.t.dot(t), -1., 1.)));
+    }
+    ns.push_back({curve(u), t, right, {}, s, 0, 0});
+  }
+  auto start = ns.front(), end = ns.back();
+  ns.pop_back();
+  double twist = atan2(end.r.cross(start.r).dot(start.t), end.r.dot(start.r));
+  for (int i = 0; i < n; i++) {
+    auto &p = ns[i];
+    p.r = p.r.rotate(p.t, twist * i / n);
+    p.u = p.r.cross(p.t);
+    auto k = (ns[(i + 1) % n].t - ns[(i + n - 1) % n].t) * (n / (2 * tr.length));
+    p.kx = k.dot(p.r);
+    p.ky = k.dot(p.u);
+  }
+}
+double Track::squeeze(double s, double time) const {
+  double spacing = length / bands, d = s - offset * length, band = floor(d / spacing + .5);
+  double f = clamp((39 - std::abs(d - band * spacing)) / 25, 0., 1.);
+  return f * f * (3 - 2 * f) * (depth + pulse * cos(time * frequency + band * tau / 3 - 2.95));
+}
+static bool supportedWorld(const string &w) {
+  static constexpr const char *worlds[] = {"event-horizon", "clockwork", "atlantis",
+                                           "celestial",     "frostheim", "evergreen"};
+  return std::find(std::begin(worlds), std::end(worlds), w) != std::end(worlds);
+}
+Track::Track(string key, bool bake) {
+  check(!key.empty() && key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") == string::npos,
+        "id");
+  string base = "assets/tracks/" + key;
+  J j = J::parse(std::ifstream(base + ".json"));
+  id = j.at("id");
+  name = j.at("name");
+  world = j.at("world");
+  version = j.at("version");
+  radius = j.at("radius");
+  bands = j.at("bands");
+  depth = j.at("depth");
+  pulse = j.at("pulse");
+  frequency = j.at("frequency");
+  offset = j.at("offset");
+  int n = j.at("samples");
+  grid = j.at("grid");
+  j.at("planes").get_to(planes);
+  modes = j.at("modes");
+  check(!modes.empty() &&
+            std::all_of(modes.begin(), modes.end(),
+                        [](auto &m) { return m == "battle" || m == "classic" || m == "solo"; }) &&
+            frequency > 0,
+        "modes or frequency");
+  check(id == key && supportedWorld(world) && n >= 300 && n <= 6000 && bands > 0 &&
+            bands % 3 == 0 && depth >= pulse && pulse >= 0 && radius - depth - pulse > 3 && radius <= 24,
+        "settings");
+  if (id == "arc" && !bake) {
+    J a = J::parse(std::ifstream(base + ".frames"));
+    length = a.at("length");
+    nodes = a.at("nodes");
+  } else {
+    vector<Vec> pts;
+    for (auto &p : j.at("points"))
+      pts.push_back({p.at(0), p.at(1), p.at(2)});
+    generate(*this, pts, n);
+  }
+  check(int(nodes.size()) == n && length > bands * 80 && length < 5000, "length");
+  for (int i = 0; i < n; i++) {
+    auto &p = nodes[i];
+    auto &q = nodes[(i + 1) % n];
+    check(std::abs(p.s - length * i / n) < 1e-6 && (p.c - q.c).norm() < length / n * 1.1 &&
+              p.r.dot(q.r) > .93 && p.t.dot(q.t) > .93,
+          "seam");
+    check(std::abs(p.r.norm() - 1) + std::abs(p.t.norm() - 1) + (p.r.cross(p.t) - p.u).norm() +
+                  std::abs(p.r.dot(p.t)) <
+              1e-5,
+          "frame");
+    check(p.c.norm() + radius < 327 && p.c.norm() > radius + 60, "world bounds");
+  }
+  double last = 0;
+  for (double f : planes) {
+    check(f > last && f <= 1, "planes");
+    last = f;
+  }
+  check(last == 1, "finish");
+  for (auto &p : j.at("gates")) {
+    Gate g{p.at(0).get<double>() * length, p.at(1), p.at(2)};
+    check(g.s > 0 && g.s < length && (gates.empty() || g.s > gates.back().s + 4) &&
+              hypot(g.x, g.y) + 3.85 <=
+                  radius - squeeze(g.s, (2.95 - floor((g.s / length - offset) * bands + .5) * tau / 3) /
+                                            frequency),
+          "gate");
+    gates.push_back(g);
+  }
+  check(!gates.empty() && grid.size() == 8 && frequency > 0, "layout");
+  for (int i = 0; i < 8; i++) {
+    auto [x, y] = grid[i];
+    check(hypot(x, y) + 1.24 <= radius - squeeze(0, 0), "spawn");
+    for (int k = 0; k < i; k++)
+      check(hypot(x - grid[k][0], y - grid[k][1]) > 3, "spawn overlap");
+  }
+  j["length"] = length;
+  j["nodes"] = nodes;
+  j["gates"] = gates;
+  geometry = j.dump();
+  digest = checksum(geometry);
+}
+} // namespace star

@@ -1,0 +1,129 @@
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <numbers>
+#include <stdexcept>
+#include <string>
+#include <vector>
+namespace star {
+constexpr double tau = 2 * std::numbers::pi, dt = 1. / 120;
+using std::clamp;
+using std::hypot;
+using std::max;
+using std::min;
+using std::string;
+using std::vector;
+struct Vec {
+  double x, y, z;
+  Vec operator+(Vec b) const { return {x + b.x, y + b.y, z + b.z}; }
+  Vec operator-(Vec b) const { return {x - b.x, y - b.y, z - b.z}; }
+  Vec operator*(double a) const { return {x * a, y * a, z * a}; }
+  double dot(Vec b) const { return x * b.x + y * b.y + z * b.z; }
+  Vec cross(Vec b) const { return {y * b.z - z * b.y, z * b.x - x * b.z, x * b.y - y * b.x}; }
+  double norm() const { return sqrt(dot(*this)); }
+  Vec unit() const {
+    double n = norm();
+    if (!(n > 1e-10))
+      throw std::runtime_error("degenerate curve");
+    return *this * (1 / n);
+  }
+  Vec rotate(Vec axis, double a) const {
+    return *this * cos(a) + axis.cross(*this) * sin(a) + axis * (dot(axis) * (1 - cos(a)));
+  }
+};
+struct Node {
+  Vec c, t, r, u;
+  double s, kx, ky;
+};
+struct Gate {
+  double s, x, y;
+};
+struct Track {
+  string id, name, world, digest, geometry;
+  int version, bands;
+  double length, radius, depth, pulse, frequency, offset;
+  vector<Node> nodes;
+  vector<Gate> gates;
+  vector<std::array<double, 2>> grid;
+  vector<double> planes;
+  vector<string> modes;
+  explicit Track(string id, bool bake = false);
+  double wrap(double s) const { return fmod(fmod(s, length) + length, length); }
+  double delta(double d) const {
+    return d > length * .5 || d < -length * .5 ? std::remainder(d, length) : d;
+  }
+  const Node &at(double s) const { return nodes[size_t(wrap(s) * nodes.size() / length) % nodes.size()]; }
+  Gate next(double s) const {
+    double w = wrap(s);
+    for (auto g : gates)
+      if (g.s > w)
+        return g;
+    return gates.front();
+  }
+  double squeeze(double s, double time) const;
+};
+struct Config {
+  string mode = "battle";
+  int hero = 0, laps = 3, seed = 0, rotation = 0, interval = 6;
+  bool assist = true, contest = false;
+  std::array<int, 8> strategy{};
+};
+struct PilotAction {
+  double x = 0, y = 0;
+  bool boost = false, brake = false, fire = false;
+  PilotAction valid() const {
+    if (!std::isfinite(x) || !std::isfinite(y))
+      return {};
+    double d = max(1., hypot(x, y));
+    return {x / d, y / d, boost && !brake, brake, fire};
+  }
+};
+using Commands = std::array<PilotAction, 8>;
+struct Player {
+  int i = 0, id = 0, slot = 0, plane = 0, hits = 0, rings = 0, tags = 0, received = 0, bumps = 0;
+  double s = 0, x = 0, y = 0, v = 0, vx = 0, vy = 0, energy = 100, charge = 0, hit = 0, last = 0, done = 0,
+         cd = 0, shield = 0, flinch = 0, flash = 0, catchup = 0;
+  bool boost = false, brake = false, lock = false;
+  vector<double> laps;
+};
+struct Shot {
+  int owner;
+  double s, x, y, vx, vy, life;
+};
+struct Event {
+  int tick, seq;
+  string kind;
+  int i, other;
+  double value, s, x, y;
+  bool operator==(const Event &) const = default;
+};
+struct State {
+  int tick = 0, seq = 0;
+  vector<Player> players;
+  vector<Shot> shots;
+  std::array<int, 64> contacts{};
+};
+struct Race : State {
+  const Track &tr;
+  Config cfg;
+  bool combat;
+  vector<Event> events;
+  Race(const Track &, Config = {});
+  double time() const { return tick * dt; }
+  bool finished() const {
+    return std::all_of(players.begin(), players.end(), [](auto &p) { return p.done; });
+  }
+  void emit(string k, const Player &p, int other = -1, double v = 0) {
+    events.push_back({tick, ++seq, k, p.i, other, v, p.s, p.x, p.y});
+  }
+  vector<int> rank() const;
+  Commands bots() const;
+  void step(const Commands &);
+  void fly(Player &, PilotAction, double);
+  void battle(const Commands &);
+  void resolve(Player &, Player &, int);
+};
+string checksum(const string &);
+} // namespace star

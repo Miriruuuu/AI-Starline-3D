@@ -1,0 +1,109 @@
+#include "starline/replay.hpp"
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+namespace star {
+static const string engine = "starline-1.0-" __clang_version__;
+static void ensure(bool b, string why) {
+  if (!b)
+    throw std::runtime_error("Replay: " + why);
+}
+J snapshot(const Race &r) {
+  return {{"tick", r.tick},    {"time", r.time()},   {"players", r.players},  {"shots", r.shots},
+          {"order", r.rank()}, {"combat", r.combat}, {"assist", r.cfg.assist}};
+}
+Tape::Tape(const Race &r) : cfg(r.cfg), track(r.tr.id), digest(r.tr.digest), keys{r} {
+  for (auto &p : r.players)
+    roster.push_back({{"i", p.i}, {"avatar", p.id}, {"slot", p.slot}, {"pilot", "builtin"}});
+}
+void Tape::advance(Race &r, const Commands &c) {
+  inputs.push_back(c);
+  r.step(c);
+  events.insert(events.end(), r.events.begin(), r.events.end());
+  if (r.tick % 240 == 0)
+    keys.push_back(r);
+  if (r.finished())
+    result = snapshot(r);
+}
+void Tape::save(string path) const {
+  vector<uint8_t> data;
+  for (auto &cmd : inputs)
+    for (auto &a : cmd) {
+      for (double v : {a.x, a.y}) {
+        auto p = reinterpret_cast<const uint8_t *>(&v);
+        data.insert(data.end(), p, p + 8);
+      }
+      data.push_back(a.boost + 2 * a.brake + 4 * a.fire);
+    }
+  J j = {{"result", result}, {"format", 1},
+         {"engine", engine}, {"rules", 1},
+         {"track", track},   {"digest", digest},
+         {"cfg", cfg},       {"keys", keys},
+         {"events", events}, {"inputs", J::binary(std::move(data))},
+         {"roster", roster}, {"faults", faults}};
+  auto bytes = J::to_msgpack(j);
+  string raw(bytes.begin(), bytes.end());
+  std::ofstream out(path + ".tmp", std::ios::binary);
+  out << checksum(raw) << "\n";
+  out.write(raw.data(), raw.size());
+  out.close();
+  ensure(bool(out), "write failed");
+  std::filesystem::rename(path + ".tmp", path);
+}
+Tape::Tape(string path) {
+  ensure(std::filesystem::file_size(path) < 64000000, "size");
+  std::ifstream f(path, std::ios::binary);
+  string sum;
+  getline(f, sum);
+  string raw((std::istreambuf_iterator<char>(f)), {});
+  ensure(sum == checksum(raw), "checksum");
+  auto j = J::from_msgpack(raw);
+  ensure(j.at("format") == 1 && j.at("engine") == engine && j.at("rules") == 1, "incompatible version");
+  j.at("cfg").get_to(cfg);
+  j.at("track").get_to(track);
+  j.at("digest").get_to(digest);
+  j.at("keys").get_to(keys);
+  j.at("events").get_to(events);
+  result = j.value("result", J{});
+  roster = j.at("roster");
+  faults = j.at("faults");
+  auto &buf = j.at("inputs").get_binary();
+  ensure(buf.size() % 136 == 0 && keys.size() == buf.size() / 136 / 240 + 1, "size");
+  inputs.resize(buf.size() / 136);
+  auto p = buf.data();
+  for (auto &cmd : inputs)
+    for (auto &a : cmd) {
+      memcpy(&a.x, p, 8);
+      memcpy(&a.y, p + 8, 8);
+      a.boost = p[16] & 1;
+      a.brake = p[16] & 2;
+      a.fire = p[16] & 4;
+      p += 17;
+    }
+}
+void Tape::seek(Race &r, int tick) const {
+  ensure(digest == r.tr.digest && tick >= 0 && tick <= size(), "track or tick");
+  static_cast<State &>(r) = keys.at(tick / 240);
+  r.events.clear();
+  while (r.tick < tick)
+    r.step(inputs.at(r.tick));
+}
+void Tape::verify(const Track &t) const {
+  ensure(t.digest == digest, "different track");
+  Race r(t, cfg);
+  size_t i = 0;
+  for (;;) {
+    if (r.tick % 240 == 0)
+      ensure(J(static_cast<const State &>(r)) == J(keys.at(r.tick / 240)),
+             "state " + std::to_string(r.tick));
+    if (r.tick == size())
+      break;
+    r.step(inputs[r.tick]);
+    for (auto &e : r.events)
+      ensure(i < events.size() && e == events[i++], "event " + std::to_string(r.tick));
+  }
+  if (!result.is_null())
+    ensure(result == snapshot(r), "result");
+  ensure(i == events.size() && r.finished(), "incomplete");
+}
+} // namespace star
