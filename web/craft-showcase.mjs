@@ -62,6 +62,12 @@ try {
             ['qwenhat', 'evergreen', '#ffe197', -0.96, -2.11, 0],
             ['gemini', 'frostheim', '#ffba80', -0.86, -1.86, 10],
             ['dsbow', 'atlantis', '#69e7ff', -1.16, -2.17, 3],
+            ['astra', 'event-horizon', '#ffdc83', -0.24, -0.94, 0],
+            ['dsbow', 'clockwork', '#ff9767', -0.93, -1.18, 4],
+            ['dragonastra', 'celestial', '#7cfadd', -0.96, -1.96, 5],
+            ['kimistar', 'evergreen', '#ffa6b9', -0.46, -2.03, 3],
+            ['neon', 'event-horizon', '#ff994b', -1.12, -1.87, 0],
+            ['gemini', 'atlantis', '#9eeaff', -0.52, -1.83, 7],
           ]
       const W = 1920,
         H = 1080,
@@ -143,8 +149,12 @@ try {
               yaw + (u - 0.5) * (j === 3 ? 1.79 : 0.76),
               0.014,
             )
-            const cy = j === 4 || j === 5 || j === 7 ? 1.152 : 1.274
-            cam.position.set(-0.18, 1.17 + 0.31 * u, (j === 4 || j === 5 || j === 7 ? 6.13 : 5.53) - 0.42 * u)
+            const cy = [4, 5, 7, 11, 13].includes(j) ? 1.152 : j === 12 ? 1.62 : j === 14 ? 0.97 : 1.274
+            cam.position.set(
+              -0.18,
+              1.17 + 0.31 * u,
+              (j === 14 ? 7.06 : [4, 5, 7, 11, 12].includes(j) ? 6.38 : 5.53) - 0.42 * u,
+            )
             center.set(j === 4 || j === 7 ? -0.41 : -0.22, cy, 0)
             cam.up.set(0, 1, 0)
             cam.fov = 38
@@ -153,7 +163,7 @@ try {
             const skip = t < 1.05 ? ease(t / 1.05) : 1
             const turn = ease((t - 0.18) / 2.46)
             const angleNow = angle * (1 - turn) + 0.12 * Math.sin(t * 2.7)
-            const d = (j === 0 || j === 1 ? 6.19 : 5.67) + 0.83 * turn
+            const d = (j === 0 || j === 1 || j >= 11 ? 6.19 : 5.67) + 0.83 * turn
             const h = j === 7 ? 0.201 : j === 2 || j === 8 ? 0.41 : 0.482
             center.copy(game.pos(f, me.x, me.y + h))
             cam.position
@@ -228,7 +238,15 @@ try {
           pen.restore()
           text('STARLINE', 129, 93, 'italic 800 40px' + font, 6)
           text('星轨竞速   /   载具展示', 434, 90, '600 24px' + font, 4, '#c4d3e4')
-          text('0' + (j + 1) + '   /   0' + cast.length, W - 87, 93, 'bold 28px' + mono, 3, highlight, true)
+          text(
+            String(j + 1).padStart(2, '0') + '   /   ' + String(cast.length).padStart(2, '0'),
+            W - 87,
+            93,
+            'bold 28px' + mono,
+            3,
+            highlight,
+            true,
+          )
           const slide = 1 - ease(n / 22)
           const x = 86 - slide * 40
           pen.globalAlpha = 1 - slide * 0.94
@@ -245,7 +263,7 @@ try {
             pen.fillStyle = 'rgba(3,7,18,' + (j === 0 ? 1 - ease(n / 18) : ease((n - N + 25) / 24)) + ')'
             pen.fillRect(0, 0, W, H)
           }
-          const ix = (duo ? [56, 130, 192] : [56, 158, 218]).indexOf(n)
+          const ix = (duo || j === 9 || j === 10 ? [56, 130, 192] : [56, 158, 218]).indexOf(n)
           if (ix >= 0) {
             thumb.drawImage(img, ix * 480, (j % 3) * 270, 480, 270)
             if ((j % 3 === 2 || j === cast.length - 1) && ix === 2)
@@ -311,6 +329,6 @@ if (!preview) {
     ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=nb_frames', '-of', 'csv=p=0', movie],
     { windowsHide: true, encoding: 'utf8' },
   )
-  if (Number(frames) !== (duo ? 540 : 2430)) throw Error('Unexpected frame count ' + frames)
+  if (Number(frames) !== (duo ? 540 : 4050)) throw Error('Unexpected frame count ' + frames)
   console.log(movie)
 }

@@ -2,6 +2,8 @@ import type * as THREE from 'three'
 import type { Rig } from './rig'
 
 export type CraftPoseId =
+  | 'saddle'
+  | 'parasol'
   | 'prone_fly'
   | 'wing_glide'
   | 'broom_sit'
@@ -139,7 +141,13 @@ export function applyPilotPose(rig: Rig, skin: PilotSkin | null, anchor: THREE.G
       arm.flex(elbow)
     }
     leg.rotation.set(0, 0, 0, 'XYZ')
-    if (pose === 'broom_sit') {
+    if (pose === 'saddle') {
+      leg.rotation.set(-0.85, 0, side * 0.59, 'ZXY')
+      poseArm(-0.6, 0.16, 0.53)
+    } else if (pose === 'parasol') {
+      leg.rotation.set((menu ? 0.11 : 0.46 + power * 0.47) + side * 0.15 + 0.09 * kick, 0, side * 0.105)
+      poseArm(right ? -1.86 : 0.21 + power * 0.56, right ? 0.25 : 0.54 + 0.09 * sway, 0.29)
+    } else if (pose === 'broom_sit') {
       leg.rotation.set(-1.32 + 0.072 * side * kick + (right ? 0 : 0.071), 0, side * 0.043)
       if (right) {
         if (menu) poseArm(fish ? -0.18 : 0.062, 0.36 + 0.061 * sway, fish ? 0.54 : 0.28)
@@ -185,6 +193,14 @@ export function applyPilotPose(rig: Rig, skin: PilotSkin | null, anchor: THREE.G
     intensity = 1
   }
   detail.pose(face, intensity, 1, 0.55, 1)
+  if (pose === 'saddle') {
+    p.kneeA.rotation.x = p.kneeB.rotation.x = 1.12
+    if (p.skirt) p.skirt.scale.set(1.21, 1, 1.27)
+  }
+  if (pose === 'parasol') {
+    p.kneeA.rotation.x = 0.46 + 0.14 * kick
+    p.kneeB.rotation.x = 0.19 - 0.12 * kick
+  }
   rig.applyPilotTransform(anchor, ctx, skin)
   if (seated) {
     // Independent lower-leg swing without twisting the skirt or lifting the seat.

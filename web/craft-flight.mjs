@@ -7,7 +7,9 @@ import { fileURLToPath } from 'node:url'
 const root = process.argv[2] || 'http://127.0.0.1:5216'
 const tape = process.argv[3] || 'reference.slr'
 const selected = process.argv[4] || 'seraph-wings'
-const out = fileURLToPath(new URL('../build/craft-lab/flights/', import.meta.url))
+const out = fileURLToPath(
+  new URL('../build/craft-lab/flights/' + encodeURIComponent(selected) + '/', import.meta.url),
+)
 mkdirSync(out, { recursive: true })
 const browser = await chromium.launch({ channel: 'chrome' })
 try {
@@ -62,10 +64,10 @@ try {
     }))
     assert.ok(layout.bottom <= height, JSON.stringify({ width, height, layout }))
     assert.deepEqual(layout.overflow, [])
-    assert.equal(layout.thumbs, 11)
+    assert.equal(layout.thumbs, 15)
   }
   const list = await page.locator('.craft-option').evaluateAll((buttons) => buttons.map((b) => b.dataset.craft))
-  assert.equal(new Set(list).size, 11)
+  assert.equal(new Set(list).size, 15)
   const firing = () => page.getAttribute('.stage-thrust', 'aria-pressed')
   for (const id of list) {
     await click('[data-craft="' + id + '"]')
@@ -73,7 +75,7 @@ try {
     await page.keyboard.down('Shift')
     await wait(400)
     assert.equal(await firing(), 'true')
-    await shot(id)
+    if (id === selected) await shot(id)
     await page.keyboard.up('Shift')
     assert.equal(await firing(), 'false')
     check()
@@ -171,7 +173,7 @@ try {
   await click('#exit')
   await page.waitForSelector('#start:enabled')
   check()
-  console.log('11 thumbnails, preview, hot swap, rotation, zoom, 8-pilot race and replay OK')
+  console.log('15 thumbnails, preview, hot swap, rotation, zoom, 8-pilot race and replay OK')
 } finally {
   await browser.close()
 }

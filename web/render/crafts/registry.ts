@@ -9,6 +9,10 @@ import { createNimbusCraft, NIMBUS_SPEC } from './nimbus'
 import { createGliderCraft, GLIDER_SPEC } from './glider'
 import { createFishCraft, FISH_SPEC } from './fish'
 import { createLunaCraft, LUNA_SPEC } from './luna'
+import { createLongCraft, LONG_SPEC } from './long'
+import { createSakuraCraft, SAKURA_SPEC } from './sakura'
+import { createZeroCraft, ZERO_SPEC } from './zero'
+import { createAbyssCraft, ABYSS_SPEC } from './abyss'
 import { createCartCraft, CART_SPEC } from './cart'
 
 export type { CraftInstance, CraftSpec, CraftUpdateContext, CraftPoseId } from './poses'
@@ -31,6 +35,10 @@ const REGISTRY: CraftEntry[] = [
   { spec: FISH_SPEC, create: createFishCraft },
   { spec: LUNA_SPEC, create: createLunaCraft },
   { spec: CART_SPEC, create: createCartCraft },
+  { spec: LONG_SPEC, create: createLongCraft },
+  { spec: SAKURA_SPEC, create: createSakuraCraft },
+  { spec: ZERO_SPEC, create: createZeroCraft },
+  { spec: ABYSS_SPEC, create: createAbyssCraft },
 ]
 
 export const CRAFT_LIST: CraftSpec[] = REGISTRY.map((e) => e.spec)

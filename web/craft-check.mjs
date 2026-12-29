@@ -159,6 +159,10 @@ try {
         [-1.28, 0.14],
         [-0.19, 0.08],
         [-0.96, 0.28],
+        [-1.1, 0.19],
+        [-0.35, 0.44],
+        [-1.14, 0.22],
+        [-0.36, 0.14],
       ]
       const icons = []
       for (const [i, s] of list.entries()) {
@@ -320,21 +324,33 @@ try {
         if (
           craft.spec.pose === 'broom_sit' ||
           craft.spec.id === 'paper-glider' ||
-          craft.spec.id === 'cart-404'
+          ['cart-404', 'zero', 'jade-long', 'sakura'].includes(craft.spec.id)
         ) {
           const local = new T.Matrix4().copy(craft.group.children[0].matrixWorld).invert()
           const targets =
-            craft.spec.id === 'cart-404'
-              ? [
-                  ['A', [0.257, 1.16, 0.27]],
-                  ['B', [-0.257, 1.16, 0.27]],
-                ]
-              : craft.spec.pose === 'broom_sit'
-                ? [['B', craft.spec.id === 'turbo-fish' ? [0.12, 0.627, 0.41] : [0.098, 0.296, 0.41]]]
-                : [
-                    ['A', [0.18, 0.148, 0.538]],
-                    ['B', [-0.18, 0.148, 0.538]],
+            craft.spec.id === 'sakura'
+              ? [['A', [0, 0, 0]]]
+              : craft.spec.id === 'zero'
+                ? [
+                    ['A', [0.304, 0.979, 0.354]],
+                    ['B', [-0.304, 0.979, 0.354]],
                   ]
+                : craft.spec.id === 'jade-long'
+                  ? [
+                      ['A', [0.242, 0.556, 0.283]],
+                      ['B', [-0.242, 0.556, 0.283]],
+                    ]
+                  : craft.spec.id === 'cart-404'
+                    ? [
+                        ['A', [0.257, 1.16, 0.27]],
+                        ['B', [-0.257, 1.16, 0.27]],
+                      ]
+                    : craft.spec.pose === 'broom_sit'
+                      ? [['B', craft.spec.id === 'turbo-fish' ? [0.12, 0.627, 0.41] : [0.098, 0.296, 0.41]]]
+                      : [
+                          ['A', [0.18, 0.148, 0.538]],
+                          ['B', [-0.18, 0.148, 0.538]],
+                        ]
           for (const [side, target] of targets) {
             const arm = p['arm' + side],
               elbow = p['elbow' + side]
@@ -359,6 +375,7 @@ try {
           Object.assign(me, { s: 51, boost: false, charge: 0, v: 0, vy: 0, vx: 0 })
           frame(true)
           check(!ribbons.mesh.visible, 'ribbon in idle')
+          if (i >= 11) inspect()
           Object.assign(me, { s: 54, v: 71, vx: 12, vy: -9 })
           frame(false)
           me.boost = true
@@ -375,6 +392,14 @@ try {
             frame(false)
             check(pilot.craft.contact > 0.31, 'missed cart collision')
             me.bumps = 0
+          }
+          if (i >= 11) {
+            for (let j = 0; j < 10; j++) {
+              me.s += 1.5
+              me.charge -= 1 / 45
+              frame(false)
+            }
+            inspect()
           }
           check(particles.sparks.g.instanceCount > 0, 'no dust ' + s.id)
           jetStats[s.id] = particles.sparks.g.instanceCount

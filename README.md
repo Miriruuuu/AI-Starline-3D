@@ -4,11 +4,11 @@
 
 ## 开始飞行
 
-解压 [十一款载具试玩包](release/STARLINE-Crafts-R3.zip)，双击 start.bat，保留启动窗口。游戏与 Bot 都在本机运行，网页地址为 [本机入口](http://127.0.0.1:5210/)。关闭窗口即可停止。首次建议选引力弧线和战斗竞速，再换潮汐折返。按 Esc 看说明，完整操作见 [PLAY.md](PLAY.md)。
+解压 [15 款载具试玩包](release/STARLINE-Crafts-R4.zip)，双击 start.bat，保留启动窗口。游戏与 Bot 都在本机运行，网页地址为 [本机入口](http://127.0.0.1:5210/)。关闭窗口即可停止。首次建议选引力弧线和战斗竞速，再换潮汐折返。按 Esc 看说明，完整操作见 [PLAY.md](PLAY.md)。
 
-第四排新增[月神摇篮和极速购物车](release/STARLINE-Luna-Cart.mp4)。动态展示由游戏渲染器生成，使用演示镜头和模拟飞行事件。
+点击 START 进入展示台，选择载具，按住 Shift 试飞。可同时拖动旋转、滚轮缩放。最后四款为东方游龙、绯樱和伞、零式光轮和深海梦境。
 
-点击 START 进入展示台，选择载具，按住 Shift 试飞。可同时拖动旋转、滚轮缩放。[九款载具动态展示](release/STARLINE-Crafts.mp4) · [建模、动效与验证记录](docs/craft-review/DELIVERY.md) · [历史 1.0 试玩包](release/STARLINE-1.0.zip)
+[全 15 款动态展示](release/STARLINE-15.mp4)使用游戏渲染器、演示镜头和模拟飞行事件。[载具清单和开发记录](docs/CRAFT_DESIGN.md) · [初版九款验收](docs/craft-review/DELIVERY.md) · [历史 1.0 试玩包](release/STARLINE-1.0.zip)
 
 网页在同一浏览器、同一端口保存灵敏度、音效、输入方式、辅助开关和按模式划分的最快圈。录像在启动目录 replays，示例为 reference.slr。网页载入错误时先确认端口、目录可写、Chrome 或 Edge 启用 WebGL 2。切换构建前退出旧进程。直接打开 index.html 无法连接比赛。
 

@@ -106,12 +106,12 @@ export function createStation() {
     for (let i = 0; i < 4; i++) {
       const x = s * (11.2 + 6.9 * i)
       for (const j of [-1, 1]) {
-        core.box(white, x, j * 4.71, -7, 6.54, 8.58, 0.34)
-        core.box(0x203679, x, j * 4.71, -6.74, 6.26, 8.28, 0.21, 0, 1)
+        core.box(white, x, j * 4.71, -7.0, 6.54, 8.58, 0.3)
+        core.box(0x203679, x, j * 4.71, -6.58, 6.26, 8.28, 0.24, 0, 1)
         for (let k = 1; k < 5; k++) {
-          core.box(0x6993ca, x, j * (0.57 + 1.66 * k), -6.59, 6.17, 0.072, 0.12, 0, 0.82)
+          core.box(0x6993ca, x, j * (0.57 + 1.66 * k), -6.34, 6.17, 0.08, 0.12, 0, 0.82)
         }
-        core.box(0x75a9e4, x, j * 4.71, -6.58, 0.1, 8.29, 0.1, 0, 0.85)
+        core.box(0x75a9e4, x, j * 4.71, -6.22, 0.11, 8.29, 0.12, 0, 0.85)
       }
     }
     core.box(amber, 36 * s, 0, -7, 1.1, 1.66, 1.66, 0, 2.6)
@@ -180,14 +180,16 @@ export function satellites() {
   hull.tube(graphite, 0, 1.86, 5.7)
   for (const z of [-2.8, -1.9, 1.9, 2.8]) hull.tube(amber, z, 2, 0.34)
   for (const s of [-1, 1]) {
-    hull.box(white, 7 * s, 0, 0, 12, 0.33, 0.34)
+    // Keep strut, backing frame, solar cells, and amber rib strictly separated in Z
+    // so distant 24-bit depth precision never causes z-fighting when satellites orbit.
+    hull.box(white, 7 * s, 0, 0, 12, 0.33, 0.18)
     for (let j = 0; j < 3; j++) {
       const x = s * (4.96 + 3.54 * j)
-      hull.box(white, x, 0, 0, 3.44, 6.25, 0.23)
+      hull.box(white, x, 0, 0, 3.44, 6.25, 0.26)
       for (let i = -2; i <= 2; i++) {
-        hull.box(0x295bba, x, 1.21 * i, 0, 3.21, 1.1, 0.35, 0, 0.82)
+        hull.box(0x295bba, x, 1.21 * i, 0, 3.21, 1.1, 0.54, 0, 0.82)
       }
-      hull.box(amber, x, 0, 0, 0.1, 6.22, 0.4)
+      hull.box(amber, x, 0, 0, 0.12, 6.22, 0.72)
     }
   }
   hull.tube(white, 3.36, 0.55, 1.42)

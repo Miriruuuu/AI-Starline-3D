@@ -51,6 +51,7 @@ export class Rig {
   gate = 0
   recoil = 0
   contact = 0
+  discontinuity = true
   private previousBumps = 0
   flow = 0
   bank = 0
@@ -145,6 +146,7 @@ export class Rig {
     const { dt, time, menu, speed, charge, boost, brake, squeeze, vx, vy } = ctx
     const stage = menu || ctx.preview
     const cut = stage !== this.previousMenu || time < this.lastTime || time - this.lastTime > 0.22
+    this.discontinuity = cut
     const bumps = ctx.bumps ?? 0
     this.contact = cut
       ? 0

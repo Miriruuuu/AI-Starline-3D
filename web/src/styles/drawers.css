@@ -933,6 +933,15 @@
   }
 }
 
+@media (max-height: 815px) and (min-width: 961px) {
+  .craft-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+  .craft-option { padding: 2px; }
+  .craft-option-top { flex-direction: column; gap: 0; }
+  .craft-option-cat { display: none; }
+  .craft-option-name { margin: 0; font-size: 11px; line-height: 14px; }
+  .craft-thumb { width: 47px; height: 24px; }
+}
+
 @media (max-height: 751px) and (min-width: 961px) {
   .setup-console {
     gap: 5px;
@@ -948,6 +957,7 @@
   .craft-grid {
     gap: 4px;
   }
+  .craft-thumb { height: 21px; }
   .stage-controls {
     gap: 6px;
   }
