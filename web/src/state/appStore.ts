@@ -5,6 +5,7 @@ import { defaultPilotForSlot, findPilot } from './pilotCatalog'
 import { getCraftSpec } from '../../render/crafts/registry'
 
 export type RaceMode = 'battle' | 'classic' | 'solo'
+export type RulesVersion = 1 | 2
 export type MenuOverlay = 'none' | 'setup' | 'settings' | 'replays'
 export type SettingsTab = 'controls' | 'rules' | 'audio'
 
@@ -43,6 +44,7 @@ export const appStore = reactive({
   craftId: getCraftSpec(localStorage.getItem('starline.craft')).id,
 
   laps: LAPS,
+  rules: (localStorage.getItem('starline.rules') === '1' ? 1 : 2) as RulesVersion,
   assist: localStorage.assist !== 'false',
   bot: false,
   ghost: '',
@@ -63,18 +65,38 @@ export function formatLapTime(v: number): string {
   return Math.floor(cs / 6000) + ':' + ((cs % 6000) / 100).toFixed(2).padStart(5, '0')
 }
 
-export function getRecordKey(trackId: string, mode: RaceMode, assist: boolean): string {
-  return ['starline.best', trackId, mode, mode === 'battle' && assist ? 'assist' : 'standard'].join('.')
+export function getRecordKey(
+  trackId: string,
+  mode: RaceMode,
+  assist: boolean,
+  rules: RulesVersion = appStore.rules,
+): string {
+  const parts =
+    rules >= 2
+      ? ['starline.best', 'v2', trackId, mode, mode === 'battle' && assist ? 'assist' : 'standard']
+      : ['starline.best', trackId, mode, mode === 'battle' && assist ? 'assist' : 'standard']
+  return parts.join('.')
 }
 
-export function getBestLap(trackId: string, mode: RaceMode, assist = appStore.assist): number | null {
+export function getBestLap(
+  trackId: string,
+  mode: RaceMode,
+  assist = appStore.assist,
+  rules: RulesVersion = appStore.rules,
+): number | null {
   void appStore.pbVersion
-  const raw = Number(localStorage.getItem(getRecordKey(trackId, mode, assist)))
+  const raw = Number(localStorage.getItem(getRecordKey(trackId, mode, assist, rules)))
   return Number.isFinite(raw) && raw > 0 ? raw : null
 }
 
-export function saveBestLap(trackId: string, mode: RaceMode, assist: boolean, lap: number) {
-  localStorage.setItem(getRecordKey(trackId, mode, assist), String(lap))
+export function saveBestLap(
+  trackId: string,
+  mode: RaceMode,
+  assist: boolean,
+  lap: number,
+  rules: RulesVersion = appStore.rules,
+) {
+  localStorage.setItem(getRecordKey(trackId, mode, assist, rules), String(lap))
   appStore.pbVersion++
 }
 
@@ -91,6 +113,7 @@ export interface ParsedReplay {
   trackName: string
   mode: string
   modeLabel: string
+  rules: RulesVersion
 }
 
 const MODE_LABELS: Record<string, string> = {
@@ -101,7 +124,7 @@ const MODE_LABELS: Record<string, string> = {
 
 export function parseReplayFile(file: string): ParsedReplay {
   const stem = file.replace(/\.slr$/i, '')
-  const m = stem.match(/^(\d{13})-\d+-([a-z0-9_-]+)-(battle|classic|solo)$/i)
+  const m = stem.match(/^(\d{13})-\d+-([a-z0-9_-]+)-(battle|classic|solo)(-v2)?$/i)
   if (m) {
     const ts = Number(m[1])
     const d = new Date(ts)
@@ -115,6 +138,7 @@ export function parseReplayFile(file: string): ParsedReplay {
       trackName: trackMeta?.name || m[2],
       mode: m[3].toLowerCase(),
       modeLabel: MODE_LABELS[m[3].toLowerCase()] || m[3].toUpperCase(),
+      rules: m[4] ? 2 : 1,
     }
   }
   return {
@@ -125,5 +149,6 @@ export function parseReplayFile(file: string): ParsedReplay {
     trackName: stem,
     mode: 'battle',
     modeLabel: 'REPLAY',
+    rules: stem.endsWith('-v2') ? 2 : 1,
   }
 }

@@ -40,6 +40,8 @@ int main(int argc, char **argv) try {
       c.mode = val();
     else if (a == "--laps")
       c.laps = stoi(val());
+    else if (a == "--rules")
+      c.rules = stoi(val());
     else if (a == "--seeds") {
       std::istringstream s(val());
       string k;

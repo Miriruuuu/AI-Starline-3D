@@ -28,7 +28,8 @@ template <class F> int run(F decide) {
   int version, n, m;
   while (std::cin >> version >> o.tick >> o.me >> o.interval >> o.battle >> o.assist >> o.laps >> o.seed >>
          o.length >> o.gap >> o.gx >> o.gy >> o.kx >> o.ky >> o.radius >> o.ahead >> n >> m >> o.rules >> o.hz >> o.track >> o.trackVersion >> o.digest) {
-    if (version != 1 || o.rules!=1 || o.hz!=120 || n < 1 || n > 8 || m < 0 || m > 64)
+    if ((version != 1 && version != 2) || (o.rules != 1 && o.rules != 2) || version != o.rules || o.hz != 120 ||
+        n < 1 || n > 8 || m < 0 || m > 64)
       return 1;
     o.racers.resize(n);
     o.shots.resize(m);

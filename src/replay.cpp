@@ -3,14 +3,17 @@
 #include <filesystem>
 #include <fstream>
 namespace star {
-static const string engine = "starline-1.0-" __clang_version__;
+static const string engine_v1 = "starline-1.0-" __clang_version__;
+static const string engine_v2 = "starline-2.0-m1-" __clang_version__;
+static string engineFor(int rules) { return rules >= 2 ? engine_v2 : engine_v1; }
 static void ensure(bool b, string why) {
   if (!b)
     throw std::runtime_error("Replay: " + why);
 }
 J snapshot(const Race &r) {
-  return {{"tick", r.tick},    {"time", r.time()},   {"players", r.players},  {"shots", r.shots},
-          {"order", r.rank()}, {"combat", r.combat}, {"assist", r.cfg.assist}};
+  return {{"tick", r.tick},      {"time", r.time()},   {"players", r.players}, {"shots", r.shots},
+          {"order", r.rank()},   {"combat", r.combat}, {"assist", r.cfg.assist},
+          {"rules", r.cfg.rules}};
 }
 Tape::Tape(const Race &r) : cfg(r.cfg), track(r.tr.id), digest(r.tr.digest), keys{r} {
   for (auto &p : r.players)
@@ -35,12 +38,18 @@ void Tape::save(string path) const {
       }
       data.push_back(a.boost + 2 * a.brake + 4 * a.fire);
     }
-  J j = {{"result", result}, {"format", 1},
-         {"engine", engine}, {"rules", 1},
-         {"track", track},   {"digest", digest},
-         {"cfg", cfg},       {"keys", keys},
-         {"events", events}, {"inputs", J::binary(std::move(data))},
-         {"roster", roster}, {"faults", faults}};
+  J j = {{"result", result},
+         {"format", cfg.rules >= 2 ? 2 : 1},
+         {"engine", engineFor(cfg.rules)},
+         {"rules", cfg.rules},
+         {"track", track},
+         {"digest", digest},
+         {"cfg", cfg},
+         {"keys", keys},
+         {"events", events},
+         {"inputs", J::binary(std::move(data))},
+         {"roster", roster},
+         {"faults", faults}};
   auto bytes = J::to_msgpack(j);
   string raw(bytes.begin(), bytes.end());
   std::ofstream out(path + ".tmp", std::ios::binary);
@@ -58,8 +67,11 @@ Tape::Tape(string path) {
   string raw((std::istreambuf_iterator<char>(f)), {});
   ensure(sum == checksum(raw), "checksum");
   auto j = J::from_msgpack(raw);
-  ensure(j.at("format") == 1 && j.at("engine") == engine && j.at("rules") == 1, "incompatible version");
+  int r = j.at("rules").get<int>();
+  ensure((r == 1 || r == 2) && j.at("format") == (r >= 2 ? 2 : 1) && j.at("engine") == engineFor(r),
+         "incompatible version");
   j.at("cfg").get_to(cfg);
+  ensure(cfg.rules == r, "incompatible rules");
   j.at("track").get_to(track);
   j.at("digest").get_to(digest);
   j.at("keys").get_to(keys);
@@ -102,8 +114,15 @@ void Tape::verify(const Track &t) const {
     for (auto &e : r.events)
       ensure(i < events.size() && e == events[i++], "event " + std::to_string(r.tick));
   }
-  if (!result.is_null())
-    ensure(result == snapshot(r), "result");
+  if (!result.is_null()) {
+    auto snap = snapshot(r);
+    if (cfg.rules == 1 && !result.contains("rules"))
+      ensure(result.at("tick") == snap.at("tick") && result.at("order") == snap.at("order") &&
+                 result.at("players").size() == snap.at("players").size(),
+             "result");
+    else
+      ensure(result == snap, "result");
+  }
   ensure(i == events.size() && r.finished(), "incomplete");
 }
 } // namespace star

@@ -60,7 +60,7 @@ struct Session {
   std::unique_ptr<Drivers> drivers;
   vector<Event> events;
   PilotAction input{};
-  bool edge = false, paused = true, replay = false, done = false;
+  bool edge = false, boostEdge = false, paused = true, replay = false, done = false;
   int session = 0, ack = 0;
   double rate = 1;
   string file;
@@ -113,8 +113,8 @@ struct Session {
   }
   void ghostLaps(string name) {
     auto t = load(name);
-    if (t->track != race->tr.id || t->cfg.mode != "solo")
-      throw std::runtime_error("请选择同赛道单人计时录像");
+    if (t->track != race->tr.id || t->cfg.mode != "solo" || t->cfg.rules != race->cfg.rules)
+      throw std::runtime_error("请选择同赛道、同规则版本的单人计时录像");
     Race g(race->tr, t->cfg);
     vector<Ghost> lap;
     for (auto &cmd : t->inputs) {
@@ -140,6 +140,7 @@ struct Session {
       paused = true;
       done = false;
       edge = false;
+      boostEdge = false;
       input = {};
       ack = 0;
       rate = 1;
@@ -159,6 +160,7 @@ struct Session {
         cfg.hero = j.at("hero");
         cfg.laps = j.value("laps", 3);
         cfg.assist = j.value("assist", true);
+        cfg.rules = j.value("rules", 1);
         race = std::make_unique<Race>(tracks.at(j.at("track").get<string>()), cfg);
         tape = std::make_unique<Tape>(*race);
         tape->roster[0]["pilot"] = "human";
@@ -192,12 +194,14 @@ struct Session {
       ack = seq;
       input = {j.at("x"), j.at("y"), j.at("boost"), j.at("brake"), j.at("fire")};
       edge |= input.fire;
+      boostEdge |= input.boost;
       return;
     }
     if (op == "pause" || op == "go") {
       paused = op == "pause";
       input = {};
       edge = false;
+      boostEdge = false;
       next = Clock::now();
       if (paused || replay)
         show();
@@ -227,7 +231,9 @@ struct Session {
       auto c = drivers->decide(r, *tape);
       c[0] = input;
       c[0].fire |= edge;
+      c[0].boost |= boostEdge;
       edge = false;
+      boostEdge = false;
       tape->advance(r, c);
     }
     events.insert(events.end(), r.events.begin(), r.events.end());
@@ -243,7 +249,8 @@ struct Session {
       file = std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
                                 std::chrono::system_clock::now().time_since_epoch())
                                 .count()) +
-             "-" + std::to_string(++serial) + "-" + tape->track + "-" + r.cfg.mode + ".slr";
+             "-" + std::to_string(++serial) + "-" + tape->track + "-" + r.cfg.mode +
+             (r.cfg.rules >= 2 ? "-v2" : "") + ".slr";
       tape->save("replays/" + file);
     }
     if (paused || r.tick % 2 == 0)

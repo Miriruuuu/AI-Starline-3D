@@ -153,6 +153,53 @@
   background: #60f9ff;
 }
 
+#cells {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  margin: 8px 0;
+}
+
+#cells .cell {
+  height: 8px;
+  background: rgba(38, 52, 101, 0.85);
+  border: 1px solid rgba(110, 224, 255, 0.25);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+#cells .cell i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: rgba(96, 249, 255, 0.55);
+  transition: background 0.1s;
+}
+
+#cells .cell.full {
+  border-color: rgba(110, 250, 255, 0.9);
+  box-shadow: 0 0 8px rgba(96, 249, 255, 0.45);
+}
+
+#cells .cell.full i {
+  background: #66fbff;
+}
+
+#cells.bursting .cell.full {
+  border-color: #ffffff;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.6);
+}
+
+#cells.bursting .cell.full i {
+  background: #d8ffff;
+}
+
+#notice.bullseye {
+  border-left-color: #ffd669;
+  color: #ffe89e;
+  text-shadow: 0 0 12px rgba(255, 214, 105, 0.65);
+}
+
 #radar {
   bottom: 4vh;
   left: 3vw;

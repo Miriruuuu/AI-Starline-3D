@@ -86,13 +86,19 @@ string observation(const Race &r, int i) {
   auto radius = [&](double d) { return t.radius - (r.combat ? t.squeeze(p.s + d, r.time()) : 0); };
   std::ostringstream o;
   o.precision(12);
-  o << "1 " << r.tick << " " << i << " " << r.cfg.interval << " " << r.combat << " " << r.cfg.assist << " "
-    << r.cfg.laps << " " << r.cfg.seed << " " << t.length << " " << t.wrap(g.s - p.s) << " " << g.x << " "
-    << g.y << " " << n.kx << " " << n.ky << " " << radius(0) << " " << radius(30) << " " << r.players.size()
-    << " " << r.shots.size() << " 1 120 " << t.id << " " << t.version << " " << t.digest;
+  int proto = r.cfg.rules >= 2 ? 2 : 1;
+  o << proto << " " << r.tick << " " << i << " " << r.cfg.interval << " " << r.combat << " " << r.cfg.assist
+    << " " << r.cfg.laps << " " << r.cfg.seed << " " << t.length << " " << t.wrap(g.s - p.s) << " " << g.x
+    << " " << g.y << " " << n.kx << " " << n.ky << " " << radius(0) << " " << radius(30) << " "
+    << r.players.size() << " " << r.shots.size() << " " << r.cfg.rules << " 120 " << t.id << " " << t.version
+    << " " << t.digest;
   for (auto &q : r.players)
-    o << " " << q.s << " " << q.x << " " << q.y << " " << q.v << " " << q.vx << " " << q.vy << " "
-      << q.energy << " " << q.cd << " " << q.shield << " " << q.done;
+    if (r.cfg.rules >= 2)
+      o << " " << q.s << " " << q.x << " " << q.y << " " << q.v << " " << q.vx << " " << q.vy << " "
+        << double(q.fuel) / v2_cell << " " << q.burst << " " << q.shield << " " << q.done;
+    else
+      o << " " << q.s << " " << q.x << " " << q.y << " " << q.v << " " << q.vx << " " << q.vy << " "
+        << q.energy << " " << q.cd << " " << q.shield << " " << q.done;
   for (auto &b : r.shots)
     o << " " << b.owner << " " << b.s << " " << b.x << " " << b.y << " " << b.vx << " " << b.vy << " "
       << b.life;
@@ -110,8 +116,17 @@ Drivers::Drivers(Tape &t, vector<string> paths, int ms) : timeout(ms) {
 Drivers::~Drivers() = default;
 Commands Drivers::decide(const Race &r, Tape &t) {
   bool boundary = r.tick % r.cfg.interval == 0;
-  if (r.cfg.contest && !boundary)
+  if (r.cfg.contest && !boundary) {
+    if (r.cfg.rules >= 2) {
+      Commands out = held;
+      for (auto &a : out) {
+        a.boost = false;
+        a.fire = false;
+      }
+      return out;
+    }
     return held;
+  }
   auto cmd = r.bots();
   if (boundary) {
     auto fail = [&](int i, string why) {
@@ -144,8 +159,13 @@ Commands Drivers::decide(const Race &r, Tape &t) {
     }
   }
   for (int i = 0; i < 8; i++)
-    if (bots[i])
+    if (bots[i]) {
       cmd[i] = held[i];
+      if (!boundary && r.cfg.rules >= 2) {
+        cmd[i].boost = false;
+        cmd[i].fire = false;
+      }
+    }
   return held = cmd;
 }
 } // namespace star

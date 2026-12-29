@@ -97,8 +97,8 @@ function setAssist(v: boolean) {
               />
             </div>
 
-            <div class="opt-field">
-              <span class="opt-label">战斗模式默认射击方式（比赛中按 V 切换）</span>
+            <div v-if="appStore.rules === 1" class="opt-field">
+              <span class="opt-label">战斗模式默认射击方式（仅 v1 原版，比赛中按 V 切换）</span>
               <div class="seg-group">
                 <button
                   type="button"
@@ -120,8 +120,26 @@ function setAssist(v: boolean) {
             </div>
 
             <div class="opt-field">
-              <span class="opt-label">键位速览</span>
-              <div class="keybind-summary">
+              <span class="opt-label">键位速览（当前 v{{ appStore.rules }}）</span>
+              <div v-if="appStore.rules >= 2" class="keybind-summary">
+                <div class="kb-item">
+                  <span>截面转向</span>
+                  <span><kbd>鼠标</kbd> / <kbd>WASD</kbd></span>
+                </div>
+                <div class="kb-item">
+                  <span>爆发冲刺</span>
+                  <span><kbd>左键</kbd> / <kbd>Shift</kbd></span>
+                </div>
+                <div class="kb-item">
+                  <span>使用道具（Battle）</span>
+                  <span><kbd>右键</kbd> / <kbd>Space</kbd></span>
+                </div>
+                <div class="kb-item">
+                  <span>切换操控</span>
+                  <span><kbd>C</kbd></span>
+                </div>
+              </div>
+              <div v-else class="keybind-summary">
                 <div class="kb-item">
                   <span>截面转向</span>
                   <span><kbd>鼠标</kbd> / <kbd>WASD</kbd></span>

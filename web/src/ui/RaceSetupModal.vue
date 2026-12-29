@@ -60,7 +60,9 @@ function randomPilot() {
 }
 
 const soloReplays = computed(() =>
-  appStore.files.map(parseReplayFile).filter((r) => r.mode === 'solo' && r.trackId === appStore.trackId),
+  appStore.files
+    .map(parseReplayFile)
+    .filter((r) => r.mode === 'solo' && r.trackId === appStore.trackId && r.rules === appStore.rules),
 )
 
 const selectedTrack = computed(
@@ -75,6 +77,15 @@ function trackBest(trackId: string): string {
 function setAssist(v: boolean) {
   appStore.assist = v
   localStorage.assist = String(v)
+}
+
+function setRules(v: 1 | 2) {
+  appStore.rules = v
+  localStorage.setItem('starline.rules', String(v))
+  if (appStore.ghost) {
+    const parsed = parseReplayFile(appStore.ghost)
+    if (parsed.rules !== v) appStore.ghost = ''
+  }
 }
 
 // Strict isolation between drag-to-rotate and click-to-collapse on the right 3D stage
@@ -189,7 +200,8 @@ onBeforeUnmount(() => {
         <span class="drawer-meta">{{ worldSpec.shortEn }}</span>
       </header>
 
-      <!-- 1. Pilot Selection (54 S8 Characters, excluding wheelchair) -->
+      <div class="setup-body">
+        <!-- 1. Pilot Selection (54 S8 Characters, excluding wheelchair) -->
       <div class="setup-section">
         <div class="section-label">
           <span>01 · PILOT 驾驶选手 · {{ allPilots.length }}</span>
@@ -300,9 +312,33 @@ onBeforeUnmount(() => {
       <div class="setup-section">
         <div class="section-label">
           <span>04 · RULES 赛制参数</span>
-          <span>{{ appStore.laps }} 圈</span>
+          <span>v{{ appStore.rules }} · {{ appStore.laps }} 圈</span>
         </div>
         <div class="rules-stack">
+          <div class="rule-row">
+            <span class="rule-label">规则版本</span>
+            <div class="seg-group">
+              <button
+                type="button"
+                class="seg"
+                :class="{ sel: appStore.rules === 2 }"
+                data-rules="2"
+                @click="setRules(2)"
+              >
+                v2 爆发新玩法
+              </button>
+              <button
+                type="button"
+                class="seg"
+                :class="{ sel: appStore.rules === 1 }"
+                data-rules="1"
+                @click="setRules(1)"
+              >
+                v1 原版基线
+              </button>
+            </div>
+          </div>
+
           <div class="rule-row">
             <span class="rule-label">比赛圈数</span>
             <div class="seg-group">
@@ -359,6 +395,8 @@ onBeforeUnmount(() => {
             </select>
           </div>
         </div>
+      </div>
+
       </div>
 
       <!-- Launch Footer -->

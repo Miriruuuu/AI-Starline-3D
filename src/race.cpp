@@ -2,7 +2,8 @@
 namespace star {
 Race::Race(const Track &t, Config c) : tr(t), cfg(c), combat(c.mode == "battle") {
   if (std::find(t.modes.begin(), t.modes.end(), c.mode) == t.modes.end() || c.hero < 0 || c.hero > 7 ||
-      c.rotation < 0 || c.rotation > 7 || c.laps < 1 || c.laps > 3 || c.interval < 1 || c.interval > 120)
+      c.rotation < 0 || c.rotation > 7 || c.laps < 1 || c.laps > 3 || c.interval < 1 || c.interval > 120 ||
+      (c.rules != 1 && c.rules != 2))
     throw std::runtime_error("invalid rules");
   if (c.contest || !combat)
     cfg.assist = false;
@@ -14,6 +15,10 @@ Race::Race(const Track &t, Config c) : tr(t), cfg(c), combat(c.mode == "battle")
     p.x = t.grid[p.slot][0];
     p.y = t.grid[p.slot][1];
     p.cd = .42 + i * .087;
+    if (c.rules >= 2) {
+      p.fuel = v2_max_fuel;
+      p.energy = 100.;
+    }
     players.push_back(p);
   }
 }
@@ -53,14 +58,133 @@ Commands Race::bots() const {
       }
     }
     double assist = .44 + skill * .042;
-    result[p.i] = {((x - p.x) * 3.7 - p.vx * 2.1 + n.kx * p.v * p.v * assist) / 48,
-                   ((y - p.y) * 3.7 - p.vy * 2.1 + n.ky * p.v * p.v * assist) / 48,
-                   style != 1 && p.energy > 12 && sin(now * (.77 + skill * .045) + a) > 1.02 - .13 * skill,
-                   hypot(n.kx, n.ky) * p.v * p.v > 66 && skill > 4, combat && style != 1};
+    if (cfg.rules >= 2) {
+      bool want_burst = style != 1 && p.burst == 0 && p.fuel >= v2_cell && !p.prev_boost &&
+                        tr.wrap(g.s - p.s) > 45 &&
+                        (p.fuel >= v2_cell * 2 || sin(now * (.77 + skill * .045) + a) > 1.02 - .13 * skill);
+      result[p.i] = {((x - p.x) * 3.7 - p.vx * 2.1 + n.kx * p.v * p.v * assist) / 48,
+                     ((y - p.y) * 3.7 - p.vy * 2.1 + n.ky * p.v * p.v * assist) / 48, want_burst, false,
+                     false};
+    } else {
+      result[p.i] = {((x - p.x) * 3.7 - p.vx * 2.1 + n.kx * p.v * p.v * assist) / 48,
+                     ((y - p.y) * 3.7 - p.vy * 2.1 + n.ky * p.v * p.v * assist) / 48,
+                     style != 1 && p.energy > 12 && sin(now * (.77 + skill * .045) + a) > 1.02 - .13 * skill,
+                     hypot(n.kx, n.ky) * p.v * p.v > 66 && skill > 4, combat && style != 1};
+    }
   }
   return result;
 }
 void Race::fly(Player &p, PilotAction a, double leader) {
+  if (cfg.rules >= 2) {
+    if (p.burst > 0 && --p.burst == 0)
+      p.burst_mask = 0;
+    bool ignite = a.boost && !p.prev_boost;
+    p.prev_boost = a.boost;
+    p.brake = false;
+    p.lock = false;
+    auto add_fuel = [&](int delta) {
+      int next = p.fuel + delta;
+      if (next > v2_max_fuel) {
+        p.fuel_overflow += next - v2_max_fuel;
+        p.fuel = v2_max_fuel;
+      } else {
+        p.fuel = next;
+      }
+    };
+    if (ignite && !(p.burst_mask & 1) && p.fuel >= v2_cell) {
+      p.fuel -= v2_cell;
+      bool stacked = (p.burst_mask & 2) != 0;
+      p.burst_mask |= 1;
+      p.burst = v2_burst_ticks;
+      p.v = min(stacked ? v2_stack_top : v2_burst_top, p.v + v2_burst_kick);
+      p.manual_bursts++;
+      emit("burst", p, stacked ? 2 : 0, v2_burst_kick);
+    }
+    add_fuel(v2_regen);
+    p.hit = max(0., p.hit - dt);
+    p.catchup = cfg.assist ? clamp((leader - p.s - 22) / 83, 0., 1.) : 0;
+    bool active = p.burst > 0;
+    if (active)
+      p.burst_ticks_total++;
+    double top = active ? (p.burst_mask == 3 ? v2_stack_top : v2_burst_top) : v2_cruise + 13 * p.catchup;
+    p.v += clamp(top - p.v, -dt * v2_burst_decel, dt * (active ? v2_burst_accel : 27.));
+    auto &n = tr.at(p.s);
+    double bend = max(.48, 1 - p.x * n.kx - p.y * n.ky);
+    double lateral = p.v * p.v / bend * (1 - clamp(1 - p.v / 83, .15, .82)),
+           drag = 2.36 - .64 * hypot(a.x, a.y);
+    double old_x = p.x, old_y = p.y;
+    p.vx += (a.x * 48 - drag * p.vx - n.kx * lateral) * dt;
+    p.vy += (a.y * 48 - drag * p.vy - n.ky * lateral) * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    double r = hypot(p.x, p.y),
+           room = tr.radius - 1.24 - (combat ? tr.squeeze(p.s + p.v * dt / bend, time()) : 0);
+    if (r > room) {
+      double x = p.x / r, y = p.y / r, v = max(0., x * p.vx + y * p.vy);
+      p.x = x * room;
+      p.y = y * room;
+      p.vx -= 1.63 * x * v;
+      p.vy -= 1.63 * y * v;
+      if (v > 2.2 && !p.hit) {
+        double before = p.v;
+        p.hit = .24;
+        p.hits++;
+        p.v = max(16., p.v - min(30., v * .83));
+        emit("hit", p, -1, before - p.v);
+      }
+    }
+    double old = p.s;
+    auto g = tr.next(old);
+    double ds = p.v * dt / bend;
+    p.s += ds;
+    double to_gate = tr.wrap(g.s - old);
+    if (to_gate > 0 && to_gate <= ds) {
+      double frac = ds > 1e-12 ? clamp(to_gate / ds, 0., 1.) : 1.;
+      double gx = old_x + (p.x - old_x) * frac;
+      double gy = old_y + (p.y - old_y) * frac;
+      double d = hypot(gx - g.x, gy - g.y);
+      if (d < v2_gate_radius) {
+        int reward = int(std::llround(v2_cell * (v2_gate_base + v2_gate_bonus * (1. - d / v2_gate_radius))));
+        add_fuel(reward);
+        p.rings++;
+        bool bullseye = d <= v2_bullseye_ratio * v2_gate_radius;
+        if (bullseye)
+          p.perfects++;
+        if (!(p.burst_mask & 2)) {
+          bool stacked = (p.burst_mask & 1) != 0;
+          p.burst_mask |= 2;
+          p.v = min(stacked ? v2_stack_top : v2_burst_top, p.v + v2_burst_kick);
+          p.burst = v2_burst_ticks;
+          emit("burst", p, stacked ? 2 : 1, v2_burst_kick);
+        } else {
+          p.burst = v2_burst_ticks;
+        }
+        p.free_bursts++;
+        emit("gate", p, bullseye ? 1 : 0, d / v2_gate_radius);
+      }
+    }
+    p.energy = 100. * p.fuel / v2_max_fuel;
+    p.charge = p.burst * dt;
+    p.boost = p.burst > 0;
+    while (p.s >= (p.laps.size() + tr.planes[p.plane]) * tr.length) {
+      if (++p.plane < int(tr.planes.size()))
+        continue;
+      p.plane = 0;
+      double finish = (p.laps.size() + 1) * tr.length;
+      double at = time() - (p.s - finish) / (p.s - old) * dt;
+      p.laps.push_back(at - p.last);
+      p.last = at;
+      if (int(p.laps.size()) == cfg.laps) {
+        p.done = at;
+        p.s = finish;
+      }
+      emit("lap", p);
+      if (p.done)
+        emit("finish", p);
+      break;
+    }
+    return;
+  }
   if (p.energy <= 0)
     p.lock = true;
   if (p.energy >= 26)
@@ -161,7 +285,7 @@ void Race::battle(const Commands &cmd) {
     if (!p.done) {
       for (auto q : {&p.cd, &p.shield, &p.flinch, &p.flash})
         *q = max(0., *q - dt);
-      if (!p.cd && cmd[p.i].fire) {
+      if (cfg.rules == 1 && !p.cd && cmd[p.i].fire) {
         double angle = time() * 1.6 + p.i;
         for (int j = -2; j <= 2; j++) {
           double x = cos(angle) * j, y = sin(angle) * j;
@@ -230,7 +354,7 @@ void Race::step(const Commands &inputs) {
   Commands cmd{};
   for (auto &p : players)
     if (!p.done) {
-      cmd[p.i] = inputs[p.i].valid();
+      cmd[p.i] = inputs[p.i].valid(cfg.rules);
       fly(p, cmd[p.i], leader);
     }
   if (combat)

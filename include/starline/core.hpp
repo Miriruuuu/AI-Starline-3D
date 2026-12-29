@@ -9,6 +9,11 @@
 #include <vector>
 namespace star {
 constexpr double tau = 2 * std::numbers::pi, dt = 1. / 120;
+constexpr int v2_cell = 8400, v2_max_cells = 3, v2_max_fuel = v2_cell * v2_max_cells, v2_regen = 6,
+              v2_burst_ticks = 96;
+constexpr double v2_cruise = 60., v2_burst_kick = 15., v2_burst_top = 100., v2_stack_top = 115.,
+                 v2_burst_accel = 76., v2_burst_decel = 25., v2_gate_radius = 3.85, v2_bullseye_ratio = .25,
+                 v2_gate_base = .12, v2_gate_bonus = .18;
 using std::clamp;
 using std::hypot;
 using std::max;
@@ -66,26 +71,30 @@ struct Track {
 };
 struct Config {
   string mode = "battle";
-  int hero = 0, laps = 3, seed = 0, rotation = 0, interval = 6;
+  int hero = 0, laps = 3, seed = 0, rotation = 0, interval = 6, rules = 1;
   bool assist = true, contest = false;
   std::array<int, 8> strategy{};
 };
 struct PilotAction {
   double x = 0, y = 0;
   bool boost = false, brake = false, fire = false;
-  PilotAction valid() const {
+  PilotAction valid(int rules = 1) const {
     if (!std::isfinite(x) || !std::isfinite(y))
       return {};
     double d = max(1., hypot(x, y));
+    if (rules >= 2)
+      return {x / d, y / d, boost, false, fire};
     return {x / d, y / d, boost && !brake, brake, fire};
   }
 };
 using Commands = std::array<PilotAction, 8>;
 struct Player {
   int i = 0, id = 0, slot = 0, plane = 0, hits = 0, rings = 0, tags = 0, received = 0, bumps = 0;
+  int fuel = 0, burst = 0, burst_mask = 0, perfects = 0, manual_bursts = 0, free_bursts = 0,
+      fuel_overflow = 0, burst_ticks_total = 0;
   double s = 0, x = 0, y = 0, v = 0, vx = 0, vy = 0, energy = 100, charge = 0, hit = 0, last = 0, done = 0,
          cd = 0, shield = 0, flinch = 0, flash = 0, catchup = 0;
-  bool boost = false, brake = false, lock = false;
+  bool boost = false, brake = false, lock = false, prev_boost = false, prev_fire = false;
   vector<double> laps;
 };
 struct Shot {

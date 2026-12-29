@@ -412,6 +412,26 @@ for (const m of [shots, glow, spark]) {
 const sparks = []
 const white = new T.Color(0xffffff),
   tint = new T.Color()
+let burstKickAt = -10,
+  burstKickPower = 5.2
+export function triggerBurstKick(stacked = false) {
+  burstKickAt = clock
+  burstKickPower = stacked ? 8.0 : 5.2
+}
+export function triggerBullseye(p, age = 0) {
+  const h = frame(p.s)
+  const center = pos(h, p.x, p.y)
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * TAU
+    const v = h.r
+      .clone()
+      .multiplyScalar(Math.cos(a))
+      .addScaledVector(h.u, Math.sin(a))
+      .multiplyScalar(9.5)
+    v.addScaledVector(h.t, p.v * 0.55)
+    sparks.push({ center, v, start: clock - age, color: i % 2 ? 0xffe484 : 0xffffff })
+  }
+}
 export function burst(p, hit, age = 0) {
   const h = frame(p.s)
   const center = pos(h, p.x, p.y)
@@ -537,7 +557,10 @@ export function draw(g, dt, time, menu, setupOpen = false, countdown = 0) {
     orbit.update()
     speedLines.visible = false
   } else {
-    cam.fov = clamp(64 + me.v * 0.126, 64, 78)
+    const kickAge = clock - burstKickAt
+    const fovKick =
+      kickAge >= 0 && kickAge < 0.28 ? burstKickPower * (1 - kickAge / 0.28) * (1 - kickAge / 0.28) : 0
+    cam.fov = clamp(64 + me.v * 0.126 + fovKick, 64, 86)
     const back = frame(me.s - 8.4),
       look = frame(me.s + 13)
     cam.up.copy(h.u)

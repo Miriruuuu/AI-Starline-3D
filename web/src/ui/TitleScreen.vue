@@ -30,7 +30,7 @@ const profileText = computed(() => {
   const ctrl = appStore.mouse ? `鼠标 ${appStore.gain.toFixed(1)}×` : '键盘操控'
   const trackName = currentTrack.value?.name || '引力弧线'
   const rule = appStore.mode === 'battle' ? (appStore.assist ? ' · 辅助开' : ' · 标准赛') : ''
-  return `${ctrl} · ${trackName} · ${pilotName.value}${rule}`
+  return `v${appStore.rules} · ${ctrl} · ${trackName} · ${pilotName.value}${rule}`
 })
 
 function modePB(mode: RaceMode): string | null {

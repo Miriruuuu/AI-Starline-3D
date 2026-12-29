@@ -33,7 +33,7 @@ const items = computed(() => appStore.files.map(parseReplayFile))
         <div v-else class="replay-list">
           <div v-for="item in items" :key="item.file" class="replay-row">
             <span class="replay-mode-pill" :class="item.mode">
-              {{ item.modeLabel }}
+              {{ item.modeLabel }} · v{{ item.rules }}
             </span>
             <span class="replay-track-name">{{ item.trackName }}</span>
             <span class="replay-meta">{{ item.dateText }} · {{ item.file }}</span>
