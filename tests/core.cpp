@@ -312,6 +312,94 @@ int main() try {
       rChord.step(rChord.bots());
     require(rChord.finished(), "v2 chord finish");
     std::cout << "v2 M2 tests OK\n";
+
+    // --- Gameplay v2 M3a tests (Burst Trails, Slipstream Drafting, Slingshot, Anti-Farm) ---
+    Config cClass;
+    cClass.mode = "classic";
+    cClass.rules = 2;
+    Race rDraft(arc, cClass);
+    rDraft.players.resize(2);
+    // Leader starts at s=40 and bursts while chaser follows inside wide 4.2m trail -> auto-surge at 72 ticks!
+    rDraft.players[0].s = 40.;
+    rDraft.players[0].x = 0.;
+    rDraft.players[0].y = 0.;
+    rDraft.players[0].v = 60.;
+    rDraft.players[1].s = 35.;
+    rDraft.players[1].x = 2.0; // within 4.2m wide capture!
+    rDraft.players[1].y = 0.;
+    rDraft.players[1].v = 60.;
+    Commands dcmd{};
+    dcmd[0].boost = true;
+    rDraft.step(dcmd);
+    dcmd[0].boost = false;
+    bool sawPull = false;
+    for (int k = 0; k < 85 && rDraft.players[1].slingshots == 0; k++) {
+      rDraft.players[0].x = 0.;
+      rDraft.players[0].y = 0.;
+      rDraft.players[0].vx = 0.;
+      rDraft.players[0].vy = 0.;
+      rDraft.players[1].x = 2.0;
+      rDraft.players[1].y = 0.;
+      rDraft.players[1].vx = 0.;
+      rDraft.players[1].vy = 0.;
+      rDraft.step(dcmd);
+      if (rDraft.players[1].draft_ticks > 15 && rDraft.players[1].v > 62.)
+        sawPull = true;
+    }
+    require(sawPull && rDraft.players[1].slingshots == 1 && rDraft.players[1].v > 75. &&
+                rDraft.players[1].draft_cd == v2_draft_cd && rDraft.players[1].chain == 1 &&
+                rDraft.players[1].trail.empty(),
+            "v2 draft pull and auto-surge");
+    // Anti-farm: even after cooldown expires, same (leader, burst_seq) cannot be cashed out again!
+    rDraft.players[1].draft_cd = 0;
+    rDraft.players[1].x = 0.;
+    rDraft.players[1].y = 0.;
+    rDraft.step(dcmd);
+    require(rDraft.players[1].draft_target == -1, "v2 draft anti-farm same burst_seq");
+
+    // Rival finishes mid-draft -> clears without bonus
+    Race rFin(arc, cClass);
+    rFin.players.resize(2);
+    rFin.players[0].s = 40.;
+    rFin.players[0].v = 60.;
+    rFin.players[1].s = 35.;
+    rFin.players[1].v = 60.;
+    Commands fcmd{};
+    fcmd[0].boost = true;
+    rFin.step(fcmd);
+    fcmd[0].boost = false;
+    for (int k = 0; k < 40; k++) {
+      rFin.players[0].x = 0.;
+      rFin.players[0].y = 0.;
+      rFin.players[0].vx = 0.;
+      rFin.players[0].vy = 0.;
+      rFin.players[1].x = 0.;
+      rFin.players[1].y = 0.;
+      rFin.players[1].vx = 0.;
+      rFin.players[1].vy = 0.;
+      rFin.step(fcmd);
+    }
+    require(rFin.players[1].draft_ticks > 20, "v2 draft before finish");
+    rFin.players[0].done = 10.0;
+    rFin.step(fcmd);
+    require(rFin.players[1].draft_ticks == 0 && rFin.players[1].slingshots == 0,
+            "v2 draft clear on rival finish");
+
+    // Lapped rival (gap > 100 m) is never drafted
+    Race rLap(arc, cClass);
+    rLap.players.resize(2);
+    rLap.players[0].s = arc.length + 20.;
+    rLap.players[0].v = 60.;
+    rLap.players[1].s = 15.;
+    rLap.players[1].v = 60.;
+    Commands lcmd{};
+    lcmd[0].boost = true;
+    rLap.step(lcmd);
+    lcmd[0].boost = false;
+    for (int k = 0; k < 20; k++)
+      rLap.step(lcmd);
+    require(rLap.players[1].draft_target == -1, "v2 draft ignore lapped rival");
+    std::cout << "v2 M3a tests OK\n";
   }
   std::cout << "108 races OK\n";
   return 0;

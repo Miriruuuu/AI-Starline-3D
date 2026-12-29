@@ -172,9 +172,17 @@ async function receive(j) {
         e.other < 0
           ? e.value
           : isV2() &&
-              ['gate', 'burst', 'ricochet', 'rail_gate', 'rail_attach', 'rail_detach', 'chain', 'chain_break'].includes(
-                e.kind,
-              )
+              [
+                'gate',
+                'burst',
+                'ricochet',
+                'rail_gate',
+                'rail_attach',
+                'rail_detach',
+                'slingshot',
+                'chain',
+                'chain_break',
+              ].includes(e.kind)
             ? e.other
             : j.players[e.other],
         e.value,
@@ -322,6 +330,12 @@ function fx(k, p, v, rawValue = 0) {
   if (k === 'rail_gate') {
     tone(1240, 0.2, 0.08)
     announce('◆ 星弦接门', 0.85, 'bullseye')
+  }
+  if (k === 'slingshot') {
+    triggerBurstKick(false)
+    tone(640, 0.14, 0.1)
+    tone(1280, 0.24, 0.11)
+    announce('⚡ 尾流冲刺　+' + Math.round(rawValue * 3.6) + ' km/h', 0.9, 'bullseye')
   }
   if (k === 'chain') {
     const notes = [523, 587, 659, 784, 880, 1046, 1175]
@@ -552,6 +566,7 @@ function end() {
           (p.perfects || 0) +
           ' · 弹射 ' +
           (p.ricochets || 0) +
+          (isSolo() ? '' : ' · 抽头 ' + (p.slingshots || 0)) +
           ' · 最高连击 ' +
           (p.max_chain || 0) +
           '）'
@@ -917,8 +932,17 @@ function hud(p) {
       $('chainFill').style.width = Math.round(clamp((p.chain_timer || 0) / 240, 0, 1) * 100) + '%'
       $('chain').className = ch >= 5 ? 'tier5' : ch >= 3 ? 'tier3' : ''
     }
+    const dticks = p.draft_ticks || 0
+    $('draft').hidden = dticks <= 0
+    if (dticks > 0) {
+      const pct = Math.min(100, Math.round((dticks / 72) * 100))
+      $('draftFill').style.width = pct + '%'
+      $('draft').className = pct >= 65 ? 'ready' : ''
+      $('draftVal').innerText = '尾流吸入 · 蓄力 ' + pct + '%'
+    }
   } else {
     $('chain').hidden = true
+    $('draft').hidden = true
     $('level').style.width = p.energy + '%'
     $('state').innerText =
       (p.brake

@@ -200,6 +200,44 @@
   text-shadow: 0 0 12px rgba(255, 214, 105, 0.65);
 }
 
+#draft {
+  position: absolute;
+  bottom: calc(4vh + 162px);
+  right: 3vw;
+  width: 205px;
+  padding: 7px 14px;
+  background: rgba(7, 16, 42, 0.86);
+  backdrop-filter: blur(6px);
+  border-left: 3px solid #52f2ff;
+  font: 700 12.5px var(--font-mono), var(--font-display);
+  letter-spacing: 0.08em;
+  color: #a8f8ff;
+}
+
+#draft.ready {
+  border-left-color: #ffd669;
+  color: #ffe89e;
+  box-shadow: 0 0 16px rgba(255, 214, 105, 0.35);
+}
+
+#draft.cap {
+  border-left-color: #ff9d3b;
+  color: #ffd6a6;
+}
+
+#draftBar {
+  height: 3px;
+  background: rgba(38, 52, 101, 0.85);
+  margin-top: 5px;
+}
+
+#draftFill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: currentColor;
+}
+
 #chain {
   position: absolute;
   bottom: calc(4vh + 114px);

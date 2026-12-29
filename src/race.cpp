@@ -62,6 +62,39 @@ Commands Race::bots() const {
     }
     double assist = .44 + skill * .042;
     if (cfg.rules >= 2) {
+      // M3a: teach built-in bots (classic/battle) to seek nearby valid rival burst trails
+      if (cfg.mode != "solo" && style != 1 && p.draft_cd == 0 && !p.rail_attached) {
+        double best_d = 9.5, best_x = x, best_y = y;
+        bool found_draft = false;
+        double probe_s = p.s + p.v * .10;
+        for (const auto &q : players) {
+          if (q.i == p.i || q.done || q.trail.size() < 2)
+            continue;
+          double gap = q.s - p.s;
+          if (gap < v2_draft_min_gap || gap > v2_draft_max_gap)
+            continue;
+          for (size_t j = 1; j < q.trail.size(); j++) {
+            const auto &ta = q.trail[j - 1], &tb = q.trail[j];
+            if (ta.seq != tb.seq || ta.seq == p.draft_used[q.i] || probe_s < ta.s || probe_s > tb.s)
+              continue;
+            double f = clamp((probe_s - ta.s) / max(1e-9, tb.s - ta.s), 0., 1.);
+            double tx = ta.x + (tb.x - ta.x) * f, ty = ta.y + (tb.y - ta.y) * f;
+            double d = hypot(tx - p.x, ty - p.y);
+            if (p.draft_target == q.i || d < best_d) {
+              best_d = p.draft_target == q.i ? -1. : d;
+              best_x = tx;
+              best_y = ty;
+              found_draft = true;
+            }
+            break;
+          }
+        }
+        if (found_draft && b < .65) {
+          double w = p.draft_target >= 0 ? .88 : .72;
+          x = x * (1 - w) + best_x * w;
+          y = y * (1 - w) + best_y * w;
+        }
+      }
       bool want_burst = style != 1 && p.burst == 0 && p.fuel >= v2_cell && !p.prev_boost &&
                         tr.wrap(g.s - p.s) > 45 &&
                         (p.fuel >= v2_cell * 2 || sin(now * (.77 + skill * .045) + a) > 1.02 - .13 * skill);
@@ -130,6 +163,8 @@ void Race::fly(Player &p, PilotAction a, double leader) {
       return -1;
     };
     auto grant_free_burst = [&](double kick = v2_burst_kick, double single_top = v2_burst_top) {
+      if (p.burst == 0)
+        p.burst_seq++;
       if (!(p.burst_mask & 2)) {
         bool stacked = (p.burst_mask & 1) != 0;
         p.burst_mask |= 2;
@@ -142,6 +177,8 @@ void Race::fly(Player &p, PilotAction a, double leader) {
       p.free_bursts++;
     };
     if (ignite && !(p.burst_mask & 1) && p.fuel >= v2_cell) {
+      if (p.burst == 0)
+        p.burst_seq++;
       p.fuel -= v2_cell;
       bool stacked = (p.burst_mask & 2) != 0;
       p.burst_mask |= 1;
@@ -185,7 +222,8 @@ void Race::fly(Player &p, PilotAction a, double leader) {
     bool active = p.burst > 0;
     if (active)
       p.burst_ticks_total++;
-    double cruise_top = p.rail_attached ? max(v2_rail_speed, v2_cruise + 13 * p.catchup) : v2_cruise + 13 * p.catchup;
+    double base_cruise = v2_cruise + 13 * p.catchup + (p.draft_target >= 0 && p.draft_ticks > 0 ? v2_draft_pull : 0.);
+    double cruise_top = p.rail_attached ? max(v2_rail_speed, base_cruise) : base_cruise;
     double top = active ? (p.burst_mask == 3 ? v2_stack_top : v2_burst_top) : cruise_top;
     double accel = active ? v2_burst_accel : p.rail_attached ? 64. : 27.;
     p.v += clamp(top - p.v, -dt * v2_burst_decel, dt * accel);
@@ -521,5 +559,115 @@ void Race::step(const Commands &inputs) {
     }
   if (combat)
     battle(cmd);
+  if (cfg.rules >= 2 && cfg.mode != "solo") {
+    // 1. Update burst trails (expire > 240 ticks, sample active burst polylines)
+    for (auto &q : players) {
+      while (!q.trail.empty() && tick - q.trail.front().tick > v2_trail_life)
+        q.trail.erase(q.trail.begin());
+      if (!q.done && q.burst > 0) {
+        if (q.trail.empty() || q.trail.back().seq != q.burst_seq || tick - q.trail.back().tick >= 2 ||
+            q.s - q.trail.back().s >= 2.5)
+          q.trail.push_back({tick, q.burst_seq, q.s, q.x, q.y});
+      }
+    }
+    // 2. Slipstream drafting & outward-cut slingshot cash-out
+    auto sample_trail = [&](const Player &q, double s_q, int &out_seq, double &tx, double &ty) -> bool {
+      for (size_t j = 1; j < q.trail.size(); j++) {
+        const auto &a = q.trail[j - 1], &b = q.trail[j];
+        if (a.seq != b.seq || s_q < a.s || s_q > b.s)
+          continue;
+        double span = max(1e-9, b.s - a.s);
+        double f = clamp((s_q - a.s) / span, 0., 1.);
+        tx = a.x + (b.x - a.x) * f;
+        ty = a.y + (b.y - a.y) * f;
+        out_seq = a.seq;
+        return true;
+      }
+      return false;
+    };
+    for (auto &p : players) {
+      if (p.done) {
+        p.draft_target = -1;
+        p.draft_seq = 0;
+        p.draft_ticks = 0;
+        continue;
+      }
+      if (p.draft_cd > 0) {
+        p.draft_cd--;
+        p.draft_target = -1;
+        p.draft_seq = 0;
+        p.draft_ticks = 0;
+        continue;
+      }
+      bool handled = false;
+      if (p.draft_target >= 0 && p.draft_target < int(players.size())) {
+        const auto &q = players[p.draft_target];
+        double gap = q.s - p.s, tx = 0, ty = 0;
+        int seq = 0;
+        if (!q.done && gap >= v2_draft_min_gap && gap <= v2_draft_max_gap &&
+            sample_trail(q, p.s, seq, tx, ty) && seq != p.draft_used[q.i]) {
+          double d = hypot(p.x - tx, p.y - ty);
+          if (d <= v2_draft_enter) {
+            p.draft_seq = seq;
+            p.draft_ticks++;
+            if (p.draft_ticks >= v2_draft_full_ticks) {
+              double before = p.v;
+              p.v = min(v2_burst_top, p.v + v2_draft_surge);
+              p.draft_used[q.i] = seq;
+              p.draft_cd = v2_draft_cd;
+              p.slingshots++;
+              p.draft_target = -1;
+              p.draft_seq = 0;
+              p.draft_ticks = 0;
+              emit("slingshot", p, q.i, p.v - before);
+              p.chain++;
+              p.max_chain = max(p.max_chain, p.chain);
+              p.chain_timer = v2_chain_ticks;
+              emit("chain", p, p.chain, 0);
+            }
+            handled = true;
+          } else {
+            // Brief wobble outside 4.2m: decay gently instead of instant wipe
+            p.draft_ticks = max(0, p.draft_ticks - 2);
+            if (p.draft_ticks == 0) {
+              p.draft_target = -1;
+              p.draft_seq = 0;
+            } else {
+              handled = true;
+            }
+          }
+        } else {
+          p.draft_target = -1;
+          p.draft_seq = 0;
+          p.draft_ticks = 0;
+        }
+      }
+      if (!handled && p.draft_target < 0) {
+        int best = -1, best_seq = 0;
+        double best_d = 1e9;
+        for (const auto &q : players) {
+          if (q.i == p.i || q.done)
+            continue;
+          double gap = q.s - p.s, tx = 0, ty = 0;
+          int seq = 0;
+          if (gap < v2_draft_min_gap || gap > v2_draft_max_gap)
+            continue;
+          if (!sample_trail(q, p.s, seq, tx, ty) || seq == p.draft_used[q.i])
+            continue;
+          double d = hypot(p.x - tx, p.y - ty);
+          if (d <= v2_draft_enter && (best < 0 || d < best_d - 1e-9 || (std::abs(d - best_d) <= 1e-9 && q.i < best))) {
+            best = q.i;
+            best_d = d;
+            best_seq = seq;
+          }
+        }
+        if (best >= 0) {
+          p.draft_target = best;
+          p.draft_seq = best_seq;
+          p.draft_ticks = 1;
+        }
+      }
+    }
+  }
 }
 } // namespace star

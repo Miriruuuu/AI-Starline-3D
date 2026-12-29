@@ -5,14 +5,16 @@ namespace star {
 using J = nlohmann::json;
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Config, mode, hero, laps, seed, rotation, interval, rules,
                                                 assist, contest, strategy)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(TrailPoint, tick, seq, s, x, y)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Player, i, id, slot, plane, hits, rings, tags, received, bumps,
-                                                fuel, burst, burst_mask, perfects, manual_bursts, free_bursts,
-                                                fuel_overflow, burst_ticks_total, ricochet_cd, ricochets,
-                                                chain, max_chain, chain_timer, on_rail, rail_detach_cd, s, x,
-                                                y, v, vx, vy, energy, charge, hit, last, done, cd, shield,
-                                                flinch, flash, catchup, boost, brake, lock, prev_boost,
-                                                prev_fire, grazing, rail_attached, laps, rail_cov,
-                                                rail_granted, rail_done)
+                                                fuel, burst, burst_mask, burst_seq, perfects, manual_bursts,
+                                                free_bursts, fuel_overflow, burst_ticks_total, ricochet_cd,
+                                                ricochets, chain, max_chain, chain_timer, on_rail,
+                                                rail_detach_cd, draft_target, draft_seq, draft_ticks,
+                                                draft_cd, slingshots, s, x, y, v, vx, vy, energy, charge, hit,
+                                                last, done, cd, shield, flinch, flash, catchup, boost, brake,
+                                                lock, prev_boost, prev_fire, grazing, rail_attached, laps,
+                                                rail_cov, rail_granted, rail_done, draft_used, trail)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Shot, owner, s, x, y, vx, vy, life)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Event, tick, seq, kind, i, other, value, s, x, y)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(State, tick, seq, players, shots, contacts)

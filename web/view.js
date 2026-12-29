@@ -461,8 +461,44 @@ export function resetPilotPreview() {
   previewTilt = 0
   particles.clear()
 }
+// Pre-allocated 3D crossed (+) volumetric burst draft ribbons (up to 8 players, 128 samples each)
+const MAX_TRAIL_PTS = 128
+const trailTint = new T.Color()
+const draftRibbons = Array.from({ length: 8 }, () => {
+  const geo = new T.BufferGeometry()
+  const posArr = new Float32Array(MAX_TRAIL_PTS * 4 * 3)
+  const colArr = new Float32Array(MAX_TRAIL_PTS * 4 * 4)
+  const idx = []
+  for (let i = 0; i < MAX_TRAIL_PTS - 1; i++) {
+    const a = i * 4,
+      b = (i + 1) * 4
+    // Horizontal ribbon (slots 0, 1)
+    idx.push(a, a + 1, b, a + 1, b + 1, b)
+    // Vertical ribbon (slots 2, 3)
+    idx.push(a + 2, a + 3, b + 2, a + 3, b + 3, b + 2)
+  }
+  geo.setAttribute('position', new T.BufferAttribute(posArr, 3).setUsage(T.DynamicDrawUsage))
+  geo.setAttribute('color', new T.BufferAttribute(colArr, 4).setUsage(T.DynamicDrawUsage))
+  geo.setIndex(idx)
+  geo.setDrawRange(0, 0)
+  const mat = new T.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 1,
+    side: T.DoubleSide,
+    depthWrite: false,
+  })
+  const m = new T.Mesh(geo, mat)
+  m.frustumCulled = false
+  m.renderOrder = 2
+  m.visible = false
+  track.add(m)
+  return { mesh: m, geo, mat, posArr, colArr }
+})
+
 export function clearFX() {
   sparks.length = 0
+  for (const dr of draftRibbons) dr.mesh.visible = false
   if (shrink) {
     shrink.array.fill(0)
     shrink.needsUpdate = true
@@ -734,6 +770,67 @@ export function draw(g, dt, time, menu, setupOpen = false, countdown = 0) {
       sv.addScaledVector(gh.r, (Math.random() - 0.5) * 4)
       sv.addScaledVector(gh.u, (Math.random() - 0.5) * 4)
       sparks.push({ center: pt, v: sv, start: clock, color: me.rail_attached ? 0x64fbff : 0xffd27a })
+    }
+  }
+  for (const dr of draftRibbons) dr.mesh.visible = false
+  if (!menu && me && (g.rules || 1) >= 2 && g.players.length > 1) {
+    const curTick = g.tick || 0
+    for (const q of g.players) {
+      if (q.i === me.i || q.done || !q.trail || q.trail.length < 2) continue
+      const gap = q.s - me.s
+      if (gap < 2 || gap > 105) continue
+      const dr = draftRibbons[q.i]
+      if (!dr) continue
+      const pts = q.trail
+      const count = Math.min(pts.length, MAX_TRAIL_PTS)
+      const startIdx = pts.length - count
+      const activeTarget = me.draft_target === q.i
+      const alreadyUsed = me.draft_used && me.draft_used[q.i] === pts[pts.length - 1].seq
+      const halfW = activeTarget ? 1.65 : 1.25
+      const baseAlpha = alreadyUsed ? 0.05 : activeTarget ? 0.38 : 0.22
+      trailTint.setHex(colors[q.id] ?? 0x52f2ff)
+      if (activeTarget) trailTint.lerp(white, 0.22)
+      let segs = 0
+      for (let i = 0; i < count; i++) {
+        const pt = pts[startIdx + i]
+        const fh = frame(pt.s)
+        const center = pos(fh, pt.x, pt.y)
+        const age = clamp((curTick - pt.tick) / 240, 0, 1)
+        const lifeFade = (1 - age) * (1 - age)
+        const tailFade = Math.min(1, i / 4)
+        const headFade = Math.min(1, (count - 1 - i) / 2)
+        const w = halfW * (0.45 + 0.55 * (1 - age))
+        const alpha = baseAlpha * lifeFade * tailFade * headFade
+        const base = i * 12
+        const cbase = i * 16
+        // Horizontal ribbon vertices (0, 1) along fh.r
+        dr.posArr[base] = center.x - fh.r.x * w
+        dr.posArr[base + 1] = center.y - fh.r.y * w
+        dr.posArr[base + 2] = center.z - fh.r.z * w
+        dr.posArr[base + 3] = center.x + fh.r.x * w
+        dr.posArr[base + 4] = center.y + fh.r.y * w
+        dr.posArr[base + 5] = center.z + fh.r.z * w
+        // Vertical ribbon vertices (2, 3) along fh.u
+        dr.posArr[base + 6] = center.x - fh.u.x * w
+        dr.posArr[base + 7] = center.y - fh.u.y * w
+        dr.posArr[base + 8] = center.z - fh.u.z * w
+        dr.posArr[base + 9] = center.x + fh.u.x * w
+        dr.posArr[base + 10] = center.y + fh.u.y * w
+        dr.posArr[base + 11] = center.z + fh.u.z * w
+        for (let v = 0; v < 4; v++) {
+          dr.colArr[cbase + v * 4] = trailTint.r
+          dr.colArr[cbase + v * 4 + 1] = trailTint.g
+          dr.colArr[cbase + v * 4 + 2] = trailTint.b
+          dr.colArr[cbase + v * 4 + 3] = alpha
+        }
+        if (i > 0) segs++
+      }
+      if (segs > 0) {
+        dr.geo.attributes.position.needsUpdate = true
+        dr.geo.attributes.color.needsUpdate = true
+        dr.geo.setDrawRange(0, segs * 12)
+        dr.mesh.visible = true
+      }
     }
   }
   for (const m of flyers) {
