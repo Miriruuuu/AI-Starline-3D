@@ -29,6 +29,7 @@ import {
   burst,
   triggerBurstKick,
   triggerBullseye,
+  triggerRicochet,
   setWorld,
   currentWorld,
   triggerCelebration,
@@ -161,9 +162,23 @@ async function receive(j) {
       if (e.kind === 'hit') impact(p, e.value, (j.tick - e.tick) / 120)
       if (e.kind === 'gate' && isV2() && e.other === 1 && j.tick - e.tick < 36)
         triggerBullseye(p, (j.tick - e.tick) / 120)
+      if (e.kind === 'ricochet' && j.tick - e.tick < 43) triggerRicochet(p, (j.tick - e.tick) / 120)
       if (['strike', 'contact'].includes(e.kind) && j.tick - e.tick < 43)
         burst(p, e.kind === 'strike', (j.tick - e.tick) / 120)
-    } else fx(e.kind, p, e.other < 0 ? e.value : isV2() && (e.kind === 'gate' || e.kind === 'burst') ? e.other : j.players[e.other], e.value)
+    } else
+      fx(
+        e.kind,
+        p,
+        e.other < 0
+          ? e.value
+          : isV2() &&
+              ['gate', 'burst', 'ricochet', 'rail_gate', 'rail_attach', 'rail_detach', 'chain', 'chain_break'].includes(
+                e.kind,
+              )
+            ? e.other
+            : j.players[e.other],
+        e.value,
+      )
   }
   if (playback) {
     $('seek').max = j.total
@@ -290,6 +305,28 @@ function fx(k, p, v, rawValue = 0) {
     triggerBurstKick(v === 2)
     burstSound(v)
     if (v === 2) announce('⚡ 超频叠加　414 km/h', 0.85, 'bullseye')
+  }
+  if (k === 'rail_attach') {
+    tone(740, 0.14, 0.08)
+    announce('◆ 星弦吸附 · 贴壁加速', 0.7)
+  }
+  if (k === 'rail_detach') {
+    tone(480, 0.1, 0.06)
+  }
+  if (k === 'ricochet') {
+    triggerRicochet(p)
+    tone(580, 0.16, 0.13)
+    tone(1160, 0.24, 0.11)
+    announce('◆ 弹射弧轨 · 反射加速', 0.85, 'bullseye')
+  }
+  if (k === 'rail_gate') {
+    tone(1240, 0.2, 0.08)
+    announce('◆ 星弦接门', 0.85, 'bullseye')
+  }
+  if (k === 'chain') {
+    const notes = [523, 587, 659, 784, 880, 1046, 1175]
+    const hz = notes[Math.min(notes.length - 1, Math.max(0, v - 1))]
+    if (v >= 3) tone(hz, 0.24, v >= 5 ? 0.13 : 0.09)
   }
   if (k === 'hit') {
     tone(105, 0.22, 0.16)
@@ -510,7 +547,15 @@ function end() {
       '　 /　 穿环 ' +
       p.rings +
       ' 次' +
-      (isV2() ? '（完美穿心 ' + (p.perfects || 0) + '）' : '') +
+      (isV2()
+        ? '（穿心 ' +
+          (p.perfects || 0) +
+          ' · 弹射 ' +
+          (p.ricochets || 0) +
+          ' · 最高连击 ' +
+          (p.max_chain || 0) +
+          '）'
+        : '') +
       '　 /　 撞壁 ' +
       p.hits +
       ' 次<br>' +
@@ -860,10 +905,20 @@ function hud(p) {
       ? '超频叠加　' + ((p.burst || 0) / 120).toFixed(2) + 's'
       : bursting
         ? '爆发冲刺　' + ((p.burst || 0) / 120).toFixed(2) + 's'
-        : cells > 0
-          ? '可点火　◆ ' + cells + ' / 3'
-          : '充能中　' + Math.round((fuel / V2_CELL) * 100) + '%'
+        : p.rail_attached
+          ? '星弦滑行 · 向上拉离轨'
+          : cells > 0
+            ? '可点火　◆ ' + cells + ' / 3'
+            : '充能中　' + Math.round((fuel / V2_CELL) * 100) + '%'
+    const ch = p.chain || 0
+    $('chain').hidden = ch <= 0
+    if (ch > 0) {
+      $('chainVal').innerText = (ch >= 5 ? '✦ ' : '') + 'CHAIN ×' + ch
+      $('chainFill').style.width = Math.round(clamp((p.chain_timer || 0) / 240, 0, 1) * 100) + '%'
+      $('chain').className = ch >= 5 ? 'tier5' : ch >= 3 ? 'tier3' : ''
+    }
   } else {
+    $('chain').hidden = true
     $('level').style.width = p.energy + '%'
     $('state').innerText =
       (p.brake

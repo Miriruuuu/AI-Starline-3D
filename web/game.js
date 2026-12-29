@@ -32,6 +32,7 @@ export let track = await fetchTrackData(initialId)
 export let nodes = track.nodes
 export let length = track.length
 export let gates = track.gates
+export let rails = track.rails || []
 export let R = track.radius
 export let N = track.samples
 export let spacing = length / track.bands
@@ -43,6 +44,7 @@ export async function setActiveTrack(id) {
   nodes = track.nodes
   length = track.length
   gates = track.gates
+  rails = track.rails || []
   R = track.radius
   N = track.samples
   spacing = length / track.bands

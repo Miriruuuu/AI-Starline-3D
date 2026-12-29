@@ -230,6 +230,88 @@ int main() try {
       require(rm.finished(), "v2 finish");
     }
     std::cout << "v2 M1 tests OK\n";
+
+    // --- Gameplay v2 M2 boundary tests (Magnetic Star-Rail, Ricochet Pad, Starline Chain) ---
+    Track chord("chord");
+    require(chord.rails.size() == 3 && chord.length > 650 && chord.length < 950, "chord track");
+
+    // 1. Magnetic Star-Rail attach (no bounce, speeds up to 84 m/s, no extra fuel regen),
+    //    intentional inward detach + re-attach immunity window!
+    Race rRail(chord, c2);
+    const auto &rail0 = chord.rails[0];
+    double roomR = chord.radius - 1.24;
+    double a0 = rail0.angle(0.);
+    rRail.players[0].s = rail0.s0 + 1.;
+    rRail.players[0].x = cos(a0) * (roomR - 1.5);
+    rRail.players[0].y = sin(a0) * (roomR - 1.5);
+    rRail.players[0].v = 60.;
+    rRail.players[0].fuel = v2_cell;
+    rRail.step({});
+    require(rRail.players[0].rail_attached && rRail.players[0].on_rail == 0 && rRail.players[0].hits == 0,
+            "v2 rail magnetic attach");
+    // Ride for 60 ticks: speed rises well above 60 m/s, fuel only gets natural v2_regen
+    int fuelStart = rRail.players[0].fuel;
+    for (int k = 0; k < 60; k++)
+      rRail.step({});
+    require(rRail.players[0].v > 75. && rRail.players[0].fuel == fuelStart + 60 * v2_regen,
+            "v2 rail speed boost only");
+    // Pull UP on screen (a.y >= 0.45) to intentionally detach -> triggers rail_detach_cd immunity!
+    Commands detCmd{};
+    detCmd[0].y = 1.;
+    rRail.step(detCmd);
+    require(!rRail.players[0].rail_attached && rRail.players[0].rail_detach_cd == v2_rail_detach_cd,
+            "v2 rail intentional detach");
+    // Next tick right near the wall MUST NOT re-attach during immunity window!
+    rRail.step({});
+    require(!rRail.players[0].rail_attached && rRail.players[0].rail_detach_cd == v2_rail_detach_cd - 1,
+            "v2 rail detach immunity");
+
+    // 2. Ricochet Pad: fast impact -> inward reflection + free burst + chain; slow impact -> normal wall hit
+    const auto &pad = chord.rails[1];
+    double ap = pad.angle(0.5);
+    auto testPad = [&](double fwdV, double outVn) {
+      Race rp(chord, c2);
+      rp.players[0].s = .5 * (pad.s0 + pad.s1);
+      rp.players[0].x = cos(ap) * (roomR - .02);
+      rp.players[0].y = sin(ap) * (roomR - .02);
+      rp.players[0].vx = cos(ap) * outVn;
+      rp.players[0].vy = sin(ap) * outVn;
+      rp.players[0].v = fwdV;
+      rp.step({});
+      return rp.players[0];
+    };
+    auto fastPad = testPad(65., 8.);
+    require(fastPad.ricochets == 1 && fastPad.hits == 0 && fastPad.burst == v2_burst_ticks &&
+                fastPad.v >= 79. && fastPad.chain == 1,
+            "v2 ricochet pad fast");
+    auto slowPad = testPad(30., 8.);
+    require(slowPad.ricochets == 0 && slowPad.hits == 1 && slowPad.burst == 0, "v2 ricochet pad slow ignored");
+
+    // 3. Chain timeout after 240 ticks
+    Race rCh(chord, c2);
+    rCh.players[0].s = .5 * (pad.s0 + pad.s1);
+    rCh.players[0].x = cos(ap) * (roomR - .02);
+    rCh.players[0].y = sin(ap) * (roomR - .02);
+    rCh.players[0].vx = cos(ap) * 8.;
+    rCh.players[0].vy = sin(ap) * 8.;
+    rCh.players[0].v = 65.;
+    rCh.step({});
+    require(rCh.players[0].chain == 1, "v2 chain start");
+    for (int k = 0; k < v2_chain_ticks; k++) {
+      rCh.players[0].x = 0.;
+      rCh.players[0].y = 0.;
+      rCh.players[0].vx = 0.;
+      rCh.players[0].vy = 0.;
+      rCh.step({});
+    }
+    require(rCh.players[0].chain == 0, "v2 chain timeout");
+
+    // 4. Complete 3-lap v2 race on chord
+    Race rChord(chord, c2);
+    while (!rChord.finished() && rChord.tick < 20000)
+      rChord.step(rChord.bots());
+    require(rChord.finished(), "v2 chord finish");
+    std::cout << "v2 M2 tests OK\n";
   }
   std::cout << "108 races OK\n";
   return 0;

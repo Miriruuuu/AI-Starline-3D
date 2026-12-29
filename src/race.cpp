@@ -18,6 +18,9 @@ Race::Race(const Track &t, Config c) : tr(t), cfg(c), combat(c.mode == "battle")
     if (c.rules >= 2) {
       p.fuel = v2_max_fuel;
       p.energy = 100.;
+      p.rail_cov.assign(t.rails.size(), 0.);
+      p.rail_granted.assign(t.rails.size(), 0);
+      p.rail_done.assign(t.rails.size(), 0);
     }
     players.push_back(p);
   }
@@ -78,10 +81,20 @@ void Race::fly(Player &p, PilotAction a, double leader) {
   if (cfg.rules >= 2) {
     if (p.burst > 0 && --p.burst == 0)
       p.burst_mask = 0;
+    if (p.ricochet_cd > 0)
+      p.ricochet_cd--;
+    if (p.rail_detach_cd > 0)
+      p.rail_detach_cd--;
+    if (p.chain_timer > 0 && --p.chain_timer == 0) {
+      if (p.chain > 0)
+        emit("chain_break", p, 0, p.chain);
+      p.chain = 0;
+    }
     bool ignite = a.boost && !p.prev_boost;
     p.prev_boost = a.boost;
     p.brake = false;
     p.lock = false;
+    p.grazing = false;
     auto add_fuel = [&](int delta) {
       int next = p.fuel + delta;
       if (next > v2_max_fuel) {
@@ -90,6 +103,43 @@ void Race::fly(Player &p, PilotAction a, double leader) {
       } else {
         p.fuel = next;
       }
+    };
+    auto add_chain = [&]() {
+      p.chain++;
+      p.max_chain = max(p.max_chain, p.chain);
+      p.chain_timer = v2_chain_ticks;
+      emit("chain", p, p.chain, 0);
+    };
+    auto break_chain = [&]() {
+      if (p.chain > 0) {
+        emit("chain_break", p, 1, p.chain);
+        p.chain = 0;
+      }
+      p.chain_timer = 0;
+    };
+    auto find_arc = [&](double s_w, double ang, const char *kind, double pad_ang = 0.) -> int {
+      for (size_t k = 0; k < tr.rails.size(); k++) {
+        const auto &rail = tr.rails[k];
+        if (rail.kind != kind || s_w < rail.s0 || s_w > rail.s1)
+          continue;
+        double f = clamp((s_w - rail.s0) / (rail.s1 - rail.s0), 0., 1.);
+        double err = std::abs(std::remainder(ang - rail.angle(f), tau));
+        if (err <= rail.half_angle + pad_ang)
+          return int(k);
+      }
+      return -1;
+    };
+    auto grant_free_burst = [&](double kick = v2_burst_kick, double single_top = v2_burst_top) {
+      if (!(p.burst_mask & 2)) {
+        bool stacked = (p.burst_mask & 1) != 0;
+        p.burst_mask |= 2;
+        p.v = min(stacked ? max(v2_stack_top, single_top + 10.) : single_top, p.v + kick);
+        p.burst = v2_burst_ticks;
+        emit("burst", p, stacked ? 2 : 1, kick);
+      } else {
+        p.burst = v2_burst_ticks;
+      }
+      p.free_bursts++;
     };
     if (ignite && !(p.burst_mask & 1) && p.fuel >= v2_cell) {
       p.fuel -= v2_cell;
@@ -103,65 +153,174 @@ void Race::fly(Player &p, PilotAction a, double leader) {
     add_fuel(v2_regen);
     p.hit = max(0., p.hit - dt);
     p.catchup = cfg.assist ? clamp((leader - p.s - 22) / 83, 0., 1.) : 0;
+
+    // Check active magnetic rail attachment / perpendicular pop-off detach on ANY exit
+    double cur_w = tr.wrap(p.s);
+    auto detach_rail = [&](double nx, double ny, int rk, bool intentional) {
+      p.rail_attached = false;
+      p.on_rail = -1;
+      p.rail_detach_cd = v2_rail_detach_cd;
+      p.x -= nx * .35;
+      p.y -= ny * .35;
+      p.vx -= nx * 9.5;
+      p.vy -= ny * 9.5;
+      emit("rail_detach", p, rk, intentional ? 1 : 0);
+    };
+    if (p.rail_attached) {
+      double r0 = hypot(p.x, p.y);
+      double nx = r0 > 1e-4 ? p.x / r0 : 1., ny = r0 > 1e-4 ? p.y / r0 : 0.;
+      double ang = atan2(ny, nx);
+      int rk = find_arc(cur_w, ang, "rail", .04);
+      if (a.y >= v2_rail_detach_pull) {
+        detach_rail(nx, ny, rk, true);
+      } else if (rk < 0) {
+        detach_rail(nx, ny, p.on_rail, false);
+      } else {
+        p.on_rail = rk;
+      }
+    } else {
+      p.on_rail = -1;
+    }
+
     bool active = p.burst > 0;
     if (active)
       p.burst_ticks_total++;
-    double top = active ? (p.burst_mask == 3 ? v2_stack_top : v2_burst_top) : v2_cruise + 13 * p.catchup;
-    p.v += clamp(top - p.v, -dt * v2_burst_decel, dt * (active ? v2_burst_accel : 27.));
+    double cruise_top = p.rail_attached ? max(v2_rail_speed, v2_cruise + 13 * p.catchup) : v2_cruise + 13 * p.catchup;
+    double top = active ? (p.burst_mask == 3 ? v2_stack_top : v2_burst_top) : cruise_top;
+    double accel = active ? v2_burst_accel : p.rail_attached ? 64. : 27.;
+    p.v += clamp(top - p.v, -dt * v2_burst_decel, dt * accel);
     auto &n = tr.at(p.s);
     double bend = max(.48, 1 - p.x * n.kx - p.y * n.ky);
-    double lateral = p.v * p.v / bend * (1 - clamp(1 - p.v / 83, .15, .82)),
-           drag = 2.36 - .64 * hypot(a.x, a.y);
+    double lateral = p.v * p.v / bend * (1 - clamp(1 - p.v / 83, .15, .82));
     double old_x = p.x, old_y = p.y;
-    p.vx += (a.x * 48 - drag * p.vx - n.kx * lateral) * dt;
-    p.vy += (a.y * 48 - drag * p.vy - n.ky * lateral) * dt;
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-    double r = hypot(p.x, p.y),
-           room = tr.radius - 1.24 - (combat ? tr.squeeze(p.s + p.v * dt / bend, time()) : 0);
-    if (r > room) {
-      double x = p.x / r, y = p.y / r, v = max(0., x * p.vx + y * p.vy);
-      p.x = x * room;
-      p.y = y * room;
-      p.vx -= 1.63 * x * v;
-      p.vy -= 1.63 * y * v;
-      if (v > 2.2 && !p.hit) {
-        double before = p.v;
-        p.hit = .24;
-        p.hits++;
-        p.v = max(16., p.v - min(30., v * .83));
-        emit("hit", p, -1, before - p.v);
+    double room = tr.radius - 1.24 - (combat ? tr.squeeze(p.s + p.v * dt / bend, time()) : 0);
+
+    if (p.rail_attached) {
+      // 1D perpendicular wall-riding: camera-local left/right (a.x) steers along rail circumference
+      double r0 = hypot(p.x, p.y);
+      double nx = r0 > 1e-4 ? p.x / r0 : 1., ny = r0 > 1e-4 ? p.y / r0 : 0.;
+      double tx = -ny, ty = nx;
+      double v_t = p.vx * tx + p.vy * ty;
+      double drag = 3.2 - .6 * std::abs(a.x);
+      v_t += (a.x * 42 - drag * v_t) * dt;
+      double rail_da = 0.;
+      if (p.on_rail >= 0) {
+        const auto &rail = tr.rails[p.on_rail];
+        double len = max(1e-6, rail.s1 - rail.s0);
+        double f0 = clamp((cur_w - rail.s0) / len, 0., 1.);
+        double f1 = clamp((cur_w + p.v * dt / bend - rail.s0) / len, 0., 1.);
+        rail_da = rail.angle(f1) - rail.angle(f0);
+      }
+      double ang = atan2(ny, nx) + rail_da + (v_t / max(1., room)) * dt;
+      p.x = cos(ang) * room;
+      p.y = sin(ang) * room;
+      p.vx = -sin(ang) * v_t;
+      p.vy = cos(ang) * v_t;
+      // Auto-detach if slid out of rail angular span (pop perpendicularly inward + cooldown)
+      if (find_arc(cur_w, ang, "rail", .04) < 0) {
+        detach_rail(cos(ang), sin(ang), p.on_rail, false);
+      }
+    } else {
+      double drag = 2.36 - .64 * hypot(a.x, a.y);
+      p.vx += (a.x * 48 - drag * p.vx - n.kx * lateral) * dt;
+      p.vy += (a.y * 48 - drag * p.vy - n.ky * lateral) * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      double r = hypot(p.x, p.y);
+      double ang = r > 1e-4 ? atan2(p.y, p.x) : 0.;
+      // Magnetic capture onto Star-Rail when within attach_dist or colliding (and not in detach immunity)
+      int rk = p.rail_detach_cd == 0 ? find_arc(cur_w, ang, "rail") : -1;
+      if (rk >= 0 && room - r <= tr.rails[rk].depth_max) {
+        double nx = r > 1e-4 ? p.x / r : cos(ang), ny = r > 1e-4 ? p.y / r : sin(ang);
+        double tx = -ny, ty = nx;
+        double v_t = p.vx * tx + p.vy * ty;
+        p.x = nx * room;
+        p.y = ny * room;
+        p.vx = tx * v_t;
+        p.vy = ty * v_t;
+        p.rail_attached = true;
+        p.on_rail = rk;
+        emit("rail_attach", p, rk, 0);
+      } else if (r > room) {
+        double x = p.x / r, y = p.y / r, vn = max(0., x * p.vx + y * p.vy);
+        p.x = x * room;
+        p.y = y * room;
+        int pk = find_arc(cur_w, ang, "pad");
+        if (pk >= 0 && p.ricochet_cd == 0 && p.v >= v2_pad_min_v && vn >= v2_pad_min_vn) {
+          double out_vn = clamp(vn * v2_pad_gain, v2_pad_min_out_vn, v2_pad_max_vn);
+          p.vx -= (vn + out_vn) * x;
+          p.vy -= (vn + out_vn) * y;
+          p.ricochet_cd = v2_pad_cd;
+          p.ricochets++;
+          grant_free_burst(v2_pad_kick, v2_pad_top);
+          emit("ricochet", p, pk, out_vn);
+          add_chain();
+        } else {
+          p.vx -= 1.63 * x * vn;
+          p.vy -= 1.63 * y * vn;
+          if (vn > 2.2 && !p.hit) {
+            double before = p.v;
+            p.hit = .24;
+            p.hits++;
+            p.v = max(16., p.v - min(30., vn * .83));
+            emit("hit", p, -1, before - p.v);
+            break_chain();
+          }
+        }
       }
     }
+
     double old = p.s;
-    auto g = tr.next(old);
+    double old_w = tr.wrap(old);
+    int gi = 0;
+    for (int k = 0; k < int(tr.gates.size()); k++)
+      if (tr.gates[k].s > old_w) {
+        gi = k;
+        break;
+      }
+    auto g = tr.gates[gi];
     double ds = p.v * dt / bend;
     p.s += ds;
+    if (p.rail_attached && p.on_rail >= 0 && ds > 0) {
+      const auto &rail = tr.rails[p.on_rail];
+      double len = rail.s1 - rail.s0;
+      p.rail_cov[p.on_rail] = min(len, p.rail_cov[p.on_rail] + ds);
+    }
+    p.grazing = (!p.rail_attached && room - hypot(p.x, p.y) <= 1.5 && p.v > 52.);
     double to_gate = tr.wrap(g.s - old);
     if (to_gate > 0 && to_gate <= ds) {
       double frac = ds > 1e-12 ? clamp(to_gate / ds, 0., 1.) : 1.;
       double gx = old_x + (p.x - old_x) * frac;
       double gy = old_y + (p.y - old_y) * frac;
       double d = hypot(gx - g.x, gy - g.y);
-      if (d < v2_gate_radius) {
+      bool hit_gate = d < v2_gate_radius;
+      bool chain_earned = false;
+      if (hit_gate) {
         int reward = int(std::llround(v2_cell * (v2_gate_base + v2_gate_bonus * (1. - d / v2_gate_radius))));
         add_fuel(reward);
         p.rings++;
         bool bullseye = d <= v2_bullseye_ratio * v2_gate_radius;
-        if (bullseye)
+        if (bullseye) {
           p.perfects++;
-        if (!(p.burst_mask & 2)) {
-          bool stacked = (p.burst_mask & 1) != 0;
-          p.burst_mask |= 2;
-          p.v = min(stacked ? v2_stack_top : v2_burst_top, p.v + v2_burst_kick);
-          p.burst = v2_burst_ticks;
-          emit("burst", p, stacked ? 2 : 1, v2_burst_kick);
-        } else {
-          p.burst = v2_burst_ticks;
+          chain_earned = true;
         }
-        p.free_bursts++;
+        grant_free_burst();
         emit("gate", p, bullseye ? 1 : 0, d / v2_gate_radius);
       }
+      for (size_t k = 0; k < tr.rails.size(); k++) {
+        if (tr.rails[k].kind == "rail" && tr.rails[k].gate == gi && !p.rail_done[k]) {
+          p.rail_done[k] = 1;
+          if (hit_gate) {
+            double q = clamp(p.rail_cov[k] / (tr.rails[k].s1 - tr.rails[k].s0), 0., 1.);
+            if (q >= v2_rail_chain_q) {
+              emit("rail_gate", p, int(k), q);
+              chain_earned = true;
+            }
+          }
+        }
+      }
+      if (chain_earned)
+        add_chain();
     }
     p.energy = 100. * p.fuel / v2_max_fuel;
     p.charge = p.burst * dt;
@@ -174,6 +333,9 @@ void Race::fly(Player &p, PilotAction a, double leader) {
       double at = time() - (p.s - finish) / (p.s - old) * dt;
       p.laps.push_back(at - p.last);
       p.last = at;
+      std::fill(p.rail_cov.begin(), p.rail_cov.end(), 0.);
+      std::fill(p.rail_granted.begin(), p.rail_granted.end(), 0);
+      std::fill(p.rail_done.begin(), p.rail_done.end(), 0);
       if (int(p.laps.size()) == cfg.laps) {
         p.done = at;
         p.s = finish;

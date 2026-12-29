@@ -4,7 +4,7 @@
 #include <fstream>
 namespace star {
 static const string engine_v1 = "starline-1.0-" __clang_version__;
-static const string engine_v2 = "starline-2.0-m1-" __clang_version__;
+static const string engine_v2 = "starline-2.0-m2-" __clang_version__;
 static string engineFor(int rules) { return rules >= 2 ? engine_v2 : engine_v1; }
 static void ensure(bool b, string why) {
   if (!b)

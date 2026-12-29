@@ -200,6 +200,44 @@
   text-shadow: 0 0 12px rgba(255, 214, 105, 0.65);
 }
 
+#chain {
+  position: absolute;
+  bottom: calc(4vh + 114px);
+  right: 3vw;
+  width: 205px;
+  padding: 7px 14px;
+  background: rgba(7, 16, 42, 0.84);
+  backdrop-filter: blur(6px);
+  border-left: 3px solid #60f9ff;
+  font: 700 13px var(--font-mono), var(--font-display);
+  letter-spacing: 0.12em;
+  color: #9ffaff;
+}
+
+#chain.tier3 {
+  border-left-color: #ffd669;
+  color: #ffe89e;
+}
+
+#chain.tier5 {
+  border-left-color: #ffffff;
+  color: #ffffff;
+  box-shadow: 0 0 18px rgba(102, 251, 255, 0.42);
+}
+
+#chainBar {
+  height: 3px;
+  background: rgba(38, 52, 101, 0.85);
+  margin-top: 5px;
+}
+
+#chainFill {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: currentColor;
+}
+
 #radar {
   bottom: 4vh;
   left: 3vw;

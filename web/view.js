@@ -16,6 +16,7 @@ import {
   wrap,
   length,
   gates,
+  rails,
   TAU,
   colors,
   names,
@@ -171,6 +172,19 @@ const chevronBox = new T.BoxGeometry(1.56, 0.26, 0.17)
 let tubeMesh = null
 let shrink = null
 let gates3 = []
+let rails3 = []
+
+function evalRailAngle(rail, f) {
+  const keys = rail.keys
+  const t = clamp(f, 0, 1)
+  for (let i = 1; i < keys.length; i++) {
+    if (t <= keys[i].f) {
+      const span = Math.max(1e-6, keys[i].f - keys[i - 1].f)
+      return keys[i - 1].a + (keys[i].a - keys[i - 1].a) * ((t - keys[i - 1].f) / span)
+    }
+  }
+  return keys[keys.length - 1].a
+}
 
 export function rebuildTrack() {
   if (tubeMesh) {
@@ -180,6 +194,14 @@ export function rebuildTrack() {
   }
   for (const g of gates3) track.remove(g)
   gates3 = []
+  for (const r of rails3) {
+    track.remove(r.group)
+    r.group.traverse((o) => {
+      if (o.geometry) o.geometry.dispose()
+      if (o.material) o.material.dispose()
+    })
+  }
+  rails3 = []
 
   const radial = [],
     vertices = [],
@@ -224,6 +246,67 @@ export function rebuildTrack() {
       m.rotation.z = i ? 0.55 : -0.55
     }
     return root
+  })
+
+  // Build luminous Star-Rail (cyan) & Ricochet Pad (amber-orange) ribbons hugging the inner tube wall
+  rails3 = rails.map((rail) => {
+    const isPad = rail.kind === 'pad'
+    const group = new T.Group()
+    track.add(group)
+    const segS = Math.max(isPad ? 10 : 18, Math.round((rail.s1 - rail.s0) / 5))
+    const segA = 8
+    const verts = [],
+      idx = [],
+      edgeL = [],
+      edgeR = []
+    const rWall = R - 0.16
+    for (let i = 0; i <= segS; i++) {
+      const f = i / segS
+      const s = rail.s0 + (rail.s1 - rail.s0) * f
+      const h = frame(s)
+      const centerA = evalRailAngle(rail, f)
+      for (let j = 0; j <= segA; j++) {
+        const u = j / segA
+        const ang = centerA + (u * 2 - 1) * rail.half_angle
+        const pt = pos(h, rWall * Math.cos(ang), rWall * Math.sin(ang))
+        verts.push(pt.x, pt.y, pt.z)
+        if (j === 0) edgeL.push(pt.x, pt.y, pt.z)
+        if (j === segA) edgeR.push(pt.x, pt.y, pt.z)
+        if (i < segS && j < segA) {
+          const k = i * (segA + 1) + j
+          idx.push(k, k + 1, k + segA + 1, k + 1, k + segA + 2, k + segA + 1)
+        }
+      }
+    }
+    const geo = new T.BufferGeometry()
+    geo.setAttribute('position', new T.Float32BufferAttribute(verts, 3))
+    geo.setIndex(idx)
+    const bodyMat = new T.MeshBasicMaterial({
+      color: isPad ? 0xff7b29 : 0x3ef5ff,
+      transparent: true,
+      opacity: isPad ? 0.44 : 0.28,
+      side: T.DoubleSide,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    })
+    const body = new T.Mesh(geo, bodyMat)
+    body.renderOrder = 2
+    group.add(body)
+    const borderMat = new T.LineBasicMaterial({
+      color: isPad ? 0xfff0a6 : 0xffe484,
+      transparent: true,
+      opacity: isPad ? 0.95 : 0.82,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    })
+    for (const arr of [edgeL, edgeR]) {
+      const lg = new T.BufferGeometry()
+      lg.setAttribute('position', new T.Float32BufferAttribute(arr, 3))
+      const line = new T.Line(lg, borderMat)
+      line.renderOrder = 2
+      group.add(line)
+    }
+    return { group, bodyMat, borderMat, isPad }
   })
 }
 rebuildTrack()
@@ -413,7 +496,8 @@ const sparks = []
 const white = new T.Color(0xffffff),
   tint = new T.Color()
 let burstKickAt = -10,
-  burstKickPower = 5.2
+  burstKickPower = 5.2,
+  camRailRoll = 0
 export function triggerBurstKick(stacked = false) {
   burstKickAt = clock
   burstKickPower = stacked ? 8.0 : 5.2
@@ -430,6 +514,28 @@ export function triggerBullseye(p, age = 0) {
       .multiplyScalar(9.5)
     v.addScaledVector(h.t, p.v * 0.55)
     sparks.push({ center, v, start: clock - age, color: i % 2 ? 0xffe484 : 0xffffff })
+  }
+}
+export function triggerRicochet(p, age = 0) {
+  impact(p, 22, age)
+  const h = frame(p.s)
+  const center = pos(h, p.x, p.y)
+  const rad = Math.hypot(p.x, p.y) || 1
+  const nx = -p.x / rad,
+    ny = -p.y / rad
+  for (let i = 0; i < 22; i++) {
+    const spread = (i / 21 - 0.5) * 1.9
+    const ca = Math.cos(spread),
+      sa = Math.sin(spread)
+    const dx = nx * ca - ny * sa,
+      dy = nx * sa + ny * ca
+    const v = h.r
+      .clone()
+      .multiplyScalar(dx)
+      .addScaledVector(h.u, dy)
+      .multiplyScalar(8 + Math.random() * 10)
+    v.addScaledVector(h.t, p.v * 0.58)
+    sparks.push({ center, v, start: clock - age, color: i % 2 === 0 ? 0xff9d3b : 0xffe484 })
   }
 }
 export function burst(p, hit, age = 0) {
@@ -563,7 +669,12 @@ export function draw(g, dt, time, menu, setupOpen = false, countdown = 0) {
     cam.fov = clamp(64 + me.v * 0.126 + fovKick, 64, 86)
     const back = frame(me.s - 8.4),
       look = frame(me.s + 13)
-    cam.up.copy(h.u)
+    const targetCamRoll = me.rail_attached ? Math.atan2(me.y, me.x) + Math.PI * 0.5 : 0
+    const dCam = ((((targetCamRoll - camRailRoll + Math.PI) % TAU) + TAU) % TAU) - Math.PI
+    camRailRoll += dCam * Math.min(1, dt * (me.rail_attached ? 12 : 8.5))
+    const cr = Math.cos(camRailRoll),
+      sr = Math.sin(camRailRoll)
+    cam.up.copy(h.u).multiplyScalar(cr).addScaledVector(h.r, -sr)
     speedLines.visible = me.v > 54
     if (speedLines.visible) {
       const power = clamp((me.v - 54) / 24, 0, 1)
@@ -581,11 +692,11 @@ export function draw(g, dt, time, menu, setupOpen = false, countdown = 0) {
       }
       speedLines.instanceMatrix.needsUpdate = true
     }
-    const x = me.x * 0.89,
-      y = me.y * 0.98 + 1.85,
+    const x = me.x * 0.89 - sr * 1.85,
+      y = me.y * 0.98 + cr * 1.85,
       k = Math.min(1, (R - 1.1 - (g.combat ? squeeze(me.s - 8.4, g.time) : 0)) / Math.hypot(x, y))
     cam.position.copy(pos(back, x * k, y * k))
-    const target = pos(look, me.x * 0.8, me.y * 0.95 + 3.35)
+    const target = pos(look, me.x * 0.8 - sr * 3.35, me.y * 0.95 + cr * 3.35)
     // All eight silhouettes are visible at lights-on. Settle into the original
     // chase camera before the start, without changing the pilot's mouse mapping.
     if (countdown > 0.42 && g.players.length > 1) {
@@ -601,6 +712,29 @@ export function draw(g, dt, time, menu, setupOpen = false, countdown = 0) {
     world.root.updateMatrixWorld(true)
     world.layers.sky.position.copy(cam.position)
     world.root.worldToLocal(world.layers.sky.position)
+  }
+  for (const r of rails3) {
+    if (r.isPad) {
+      r.bodyMat.opacity = 0.38 + 0.14 * Math.sin(time * 8)
+      r.bodyMat.color.setHex(0xff7b29)
+    } else {
+      r.bodyMat.opacity = 0.28
+      r.bodyMat.color.setHex(0x3ef5ff)
+    }
+  }
+  if (!menu && me) {
+    if (me.rail_attached && me.on_rail >= 0 && rails3[me.on_rail]) {
+      rails3[me.on_rail].bodyMat.opacity = 0.62
+      rails3[me.on_rail].bodyMat.color.setHex(0x98ffff)
+    }
+    if ((me.grazing || me.rail_attached) && Math.random() < (me.rail_attached ? 0.7 : 0.4)) {
+      const gh = frame(me.s)
+      const pt = pos(gh, me.x, me.y)
+      const sv = gh.t.clone().multiplyScalar(me.v * 0.35)
+      sv.addScaledVector(gh.r, (Math.random() - 0.5) * 4)
+      sv.addScaledVector(gh.u, (Math.random() - 0.5) * 4)
+      sparks.push({ center: pt, v: sv, start: clock, color: me.rail_attached ? 0x64fbff : 0xffd27a })
+    }
   }
   for (const m of flyers) {
     m.root.visible = false
@@ -661,6 +795,11 @@ export function draw(g, dt, time, menu, setupOpen = false, countdown = 0) {
     } else {
       root.position.copy(pos(f, p.x, p.y))
       orient(root, f)
+      const targetWallRoll = p.rail_attached ? Math.atan2(p.y, p.x) + Math.PI * 0.5 : 0
+      const curRoll = m.railRoll || 0
+      const dRoll = ((((targetWallRoll - curRoll + Math.PI) % TAU) + TAU) % TAU) - Math.PI
+      m.railRoll = curRoll + dRoll * Math.min(1, dt * 16)
+      if (Math.abs(m.railRoll) > 1e-4) root.rotateZ(m.railRoll)
       if (craft.spec.uprightRace) {
         root.rotateZ(-p.vx * 0.024)
         root.rotateY(-p.vx * 0.014)

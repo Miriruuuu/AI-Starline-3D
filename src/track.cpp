@@ -6,6 +6,8 @@ using J = nlohmann::json;
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Vec, x, y, z)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Node, c, t, r, u, s, kx, ky)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Gate, s, x, y)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(RailKey, f, a)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Rail, id, kind, s0, s1, depth_min, depth_max, half_angle, gate, keys)
 string checksum(const string &data) {
   uint64_t h = 14695981039346656037ull;
   for (unsigned char c : data)
@@ -149,6 +151,30 @@ Track::Track(string key, bool bake) {
     gates.push_back(g);
   }
   check(!gates.empty() && grid.size() == 8 && frequency > 0, "layout");
+  if (j.contains("rails")) {
+    for (auto &rk : j.at("rails")) {
+      Rail r;
+      r.id = rk.at("id");
+      r.kind = rk.value("kind", string("rail"));
+      r.s0 = rk.at("s0").get<double>() * length;
+      r.s1 = rk.at("s1").get<double>() * length;
+      r.depth_min = rk.value("depth_min", 0.);
+      r.depth_max = rk.value("depth_max", v2_rail_attach_dist);
+      r.half_angle = rk.value("half_angle", 22. * tau / 360.);
+      r.gate = rk.value("gate", -1);
+      for (auto &kv : rk.at("keys"))
+        r.keys.push_back({kv.at(0).get<double>(), kv.at(1).get<double>()});
+      check(!r.id.empty() && (r.kind == "rail" || r.kind == "pad") && r.s0 > 0 && r.s1 > r.s0 + 5 &&
+                r.s1 < length && r.depth_min >= 0 && r.depth_max > r.depth_min && r.half_angle > .05 &&
+                r.half_angle < 1.5 && r.gate >= -1 && r.gate < int(gates.size()) && r.keys.size() >= 2 &&
+                std::abs(r.keys.front().f) < 1e-6 && std::abs(r.keys.back().f - 1.) < 1e-6,
+            "rail");
+      for (size_t k = 1; k < r.keys.size(); k++)
+        check(r.keys[k].f > r.keys[k - 1].f, "rail keys");
+      rails.push_back(std::move(r));
+    }
+    j["rails"] = rails;
+  }
   for (int i = 0; i < 8; i++) {
     auto [x, y] = grid[i];
     check(hypot(x, y) + 1.24 <= radius - squeeze(0, 0), "spawn");

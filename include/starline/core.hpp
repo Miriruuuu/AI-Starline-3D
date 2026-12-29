@@ -10,10 +10,13 @@
 namespace star {
 constexpr double tau = 2 * std::numbers::pi, dt = 1. / 120;
 constexpr int v2_cell = 8400, v2_max_cells = 3, v2_max_fuel = v2_cell * v2_max_cells, v2_regen = 6,
-              v2_burst_ticks = 96;
+              v2_burst_ticks = 96, v2_pad_cd = 40, v2_rail_detach_cd = 54, v2_chain_ticks = 240;
 constexpr double v2_cruise = 60., v2_burst_kick = 15., v2_burst_top = 100., v2_stack_top = 115.,
                  v2_burst_accel = 76., v2_burst_decel = 25., v2_gate_radius = 3.85, v2_bullseye_ratio = .25,
-                 v2_gate_base = .12, v2_gate_bonus = .18;
+                 v2_gate_base = .12, v2_gate_bonus = .18, v2_rail_attach_dist = 2.6, v2_rail_speed = 96.,
+                 v2_rail_detach_pull = .45, v2_pad_min_v = 45., v2_pad_min_vn = 2.5, v2_pad_min_out_vn = 18.,
+                 v2_pad_gain = 1.45, v2_pad_max_vn = 30., v2_pad_kick = 22., v2_pad_top = 108.,
+                 v2_rail_chain_q = .60;
 using std::clamp;
 using std::hypot;
 using std::max;
@@ -45,12 +48,31 @@ struct Node {
 struct Gate {
   double s, x, y;
 };
+struct RailKey {
+  double f, a;
+};
+struct Rail {
+  string id, kind = "rail";
+  double s0, s1, depth_min, depth_max, half_angle;
+  int gate;
+  vector<RailKey> keys;
+  double angle(double f) const {
+    f = clamp(f, 0., 1.);
+    for (size_t i = 1; i < keys.size(); i++)
+      if (f <= keys[i].f) {
+        double span = max(1e-9, keys[i].f - keys[i - 1].f);
+        return keys[i - 1].a + (keys[i].a - keys[i - 1].a) * ((f - keys[i - 1].f) / span);
+      }
+    return keys.back().a;
+  }
+};
 struct Track {
   string id, name, world, digest, geometry;
   int version, bands;
   double length, radius, depth, pulse, frequency, offset;
   vector<Node> nodes;
   vector<Gate> gates;
+  vector<Rail> rails;
   vector<std::array<double, 2>> grid;
   vector<double> planes;
   vector<string> modes;
@@ -92,10 +114,15 @@ struct Player {
   int i = 0, id = 0, slot = 0, plane = 0, hits = 0, rings = 0, tags = 0, received = 0, bumps = 0;
   int fuel = 0, burst = 0, burst_mask = 0, perfects = 0, manual_bursts = 0, free_bursts = 0,
       fuel_overflow = 0, burst_ticks_total = 0;
+  int ricochet_cd = 0, ricochets = 0, chain = 0, max_chain = 0, chain_timer = 0, on_rail = -1,
+      rail_detach_cd = 0;
   double s = 0, x = 0, y = 0, v = 0, vx = 0, vy = 0, energy = 100, charge = 0, hit = 0, last = 0, done = 0,
          cd = 0, shield = 0, flinch = 0, flash = 0, catchup = 0;
-  bool boost = false, brake = false, lock = false, prev_boost = false, prev_fire = false;
-  vector<double> laps;
+  bool boost = false, brake = false, lock = false, prev_boost = false, prev_fire = false, grazing = false,
+       rail_attached = false;
+  vector<double> laps, rail_cov;
+  vector<int> rail_granted;
+  vector<uint8_t> rail_done;
 };
 struct Shot {
   int owner;
