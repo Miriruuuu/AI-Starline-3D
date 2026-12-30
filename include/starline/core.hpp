@@ -48,15 +48,18 @@ struct Node {
   double s, kx, ky;
 };
 struct Gate {
-  double s, x, y;
+  double s = 0, x = 0, y = 0, r_min = 2.2, r_max = 6.2;
+  bool seeded = false;
 };
 struct RailKey {
   double f, a;
 };
 struct Rail {
   string id, kind = "rail";
-  double s0, s1, depth_min, depth_max, half_angle;
-  int gate;
+  double s0 = 0, s1 = 0, depth_min = 0, depth_max = v2_rail_attach_dist, half_angle = tau * .25;
+  double w_min_deg = 90., w_max_deg = 180., twist_deg = 0.;
+  int gate = -1;
+  bool seeded_width = false, seeded_angle = false;
   vector<RailKey> keys;
   double angle(double f) const {
     f = clamp(f, 0., 1.);
@@ -144,7 +147,23 @@ struct Event {
   double value, s, x, y;
   bool operator==(const Event &) const = default;
 };
+constexpr int seekerItem = 1, mineItem = 4, warpItem = 9;
+constexpr int warpTicks = 180, mineArm = 54, mineLife = 600;
+constexpr double warpTop = 145., mineTrigger = 2.45, mineBlast = 4.;
+struct Capsule { double s, x, y; int item; };
+struct Mine { int id, owner, born, index; double s, x, y; };
+struct Inventory {
+  int item = 0, warp = 0, collected = 0; // One bit per group per lap.
+};
+struct Seeker {
+  int id, owner, target, born, freeze = -1;
+  double s = 0, x = 0, y = 0, ax = 0, ay = 0;
+  vector<TrailPoint> path;
+};
 struct State {
+  vector<Inventory> inventory;
+  vector<Seeker> seekers;
+  vector<Mine> mines;
   int tick = 0, seq = 0;
   vector<Player> players;
   vector<Shot> shots;
@@ -154,8 +173,22 @@ struct Race : State {
   const Track &tr;
   Config cfg;
   bool combat;
+  vector<Gate> gates;
+  vector<Rail> rails;
   vector<Event> events;
+  vector<Capsule> capsules;
+  bool canDrop(const Player &) const;
+  int targetFor(const Player &) const;
+  void items(const Commands &, const std::array<Vec,8> &);
+  void itemBot(const Player &, PilotAction &) const;
   Race(const Track &, Config = {});
+  const Gate &nextGate(double s) const {
+    double w = tr.wrap(s);
+    for (const auto &g : gates)
+      if (g.s > w)
+        return g;
+    return gates.front();
+  }
   double time() const { return tick * dt; }
   bool finished() const {
     return std::all_of(players.begin(), players.end(), [](auto &p) { return p.done; });

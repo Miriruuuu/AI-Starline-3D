@@ -161,6 +161,10 @@ struct Session {
         cfg.laps = j.value("laps", 3);
         cfg.assist = j.value("assist", true);
         cfg.rules = j.value("rules", 1);
+        if (j.contains("seed"))
+          cfg.seed = j.at("seed").get<int>();
+        else if (cfg.rules >= 2 && cfg.mode != "solo")
+          cfg.seed = int(std::chrono::steady_clock::now().time_since_epoch().count() & 0x7fffffff);
         race = std::make_unique<Race>(tracks.at(j.at("track").get<string>()), cfg);
         tape = std::make_unique<Tape>(*race);
         tape->roster[0]["pilot"] = "human";
@@ -174,6 +178,8 @@ struct Session {
       send({{"ready", true},
             {"track", tape->track},
             {"config", tape->cfg},
+            {"gates", race->gates},
+            {"rails", race->rails},
             {"roster", tape->roster},
             {"faults", tape->faults}});
       show();
@@ -214,7 +220,7 @@ struct Session {
       tape->seek(*race, clamp(k, 0, tape->size()));
       events.clear();
       for (auto &e : tape->events)
-        if (e.tick <= race->tick && e.tick > race->tick - 120)
+        if (e.tick <= race->tick && e.tick > race->tick - 144)
           events.push_back(e);
       show();
     }

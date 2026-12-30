@@ -1,3 +1,4 @@
+import {itemColors,itemNames} from './render/arsenal'
 import './src/styles/tokens.css'
 import './src/styles/menu.css'
 import './src/styles/drawers.css'
@@ -7,6 +8,7 @@ import { createApp } from 'vue'
 import {
   track,
   setActiveTrack,
+  applyMatchLayout,
   squeeze,
   spacing,
   throat,
@@ -25,11 +27,9 @@ import {
   loaded,
   draw,
   clearFX,
-  impact,
+  trackEvent,
   burst,
   triggerBurstKick,
-  triggerBullseye,
-  triggerRicochet,
   setWorld,
   currentWorld,
   triggerCelebration,
@@ -143,11 +143,17 @@ async function receive(j) {
   if (j.ready) {
     activeRules = j.config?.rules || 1
     syncHudGuide()
+    let needRebuild = false
     if (j.track !== track.id) {
       await setActiveTrack(j.track)
       appStore.trackId = track.id
-      rebuildTrack()
+      needRebuild = true
     }
+    if (j.gates || j.rails) {
+      applyMatchLayout(j.gates, j.rails)
+      needRebuild = true
+    }
+    if (needRebuild) rebuildTrack()
     ready = true
     return
   }
@@ -157,12 +163,10 @@ async function receive(j) {
   j.players.forEach((p) => (p.name = names[p.id]))
   j.rank = j.order.map((i) => j.players[i])
   for (const e of j.events) {
+    trackEvent(e, j)
+    if (!playback && (e.kind==='mine_blast' || e.kind === 'blast' || e.kind === 'seeker_wall')) blastReport(e, j)
     const p = { ...j.players[e.i], s: e.s, x: e.x, y: e.y }
     if (playback) {
-      if (e.kind === 'hit') impact(p, e.value, (j.tick - e.tick) / 120)
-      if (e.kind === 'gate' && isV2() && e.other === 1 && j.tick - e.tick < 36)
-        triggerBullseye(p, (j.tick - e.tick) / 120)
-      if (e.kind === 'ricochet' && j.tick - e.tick < 43) triggerRicochet(p, (j.tick - e.tick) / 120)
       if (['strike', 'contact'].includes(e.kind) && j.tick - e.tick < 43)
         burst(p, e.kind === 'strike', (j.tick - e.tick) / 120)
     } else
@@ -279,7 +283,10 @@ function burstSound(kind) {
   o.type = 'sawtooth'
   const stacked = kind === 2
   o.frequency.setValueAtTime(stacked ? 300 : kind === 1 ? 240 : 185, now)
-  o.frequency.exponentialRampToValueAtTime(stacked ? 740 : kind === 1 ? 520 : 420, now + (stacked ? 0.22 : 0.16))
+  o.frequency.exponentialRampToValueAtTime(
+    stacked ? 740 : kind === 1 ? 520 : 420,
+    now + (stacked ? 0.22 : 0.16),
+  )
   v.gain.setValueAtTime(stacked ? 0.11 : 0.085, now)
   v.gain.exponentialRampToValueAtTime(0.001, now + (stacked ? 0.28 : 0.22))
   o.connect(v).connect(ctx.destination)
@@ -287,7 +294,75 @@ function burstSound(kind) {
   o.stop(now + (stacked ? 0.28 : 0.22))
 }
 
+let reportUntil = 0
+function blastReport(e, j) {
+  const victims = j.events.filter((h) => h.value === e.value && (h.kind==='mine_hit'||h.kind === 'direct' || h.kind === 'impact'))
+  const local = j.players[0]
+  const dist = Math.abs(wrap(local.s - e.s + length * 0.5) - length * 0.5)
+  if (dist < 115 || !e.i) {
+    const volume = 0.24 * Math.max(0.16, 1 - dist / 120)
+    tone(126, 0.36, volume)
+    tone(65, 0.47, volume * 0.8)
+  }
+  const mine=e.kind==='mine_blast'
+  if (!mine && e.other === 0 && !victims.some((h) => h.other === 0)) announce('避开爆炸', 0.54)
+  if (e.i !== 0) return
+  const n = victims.length,
+    direct = victims.some((h) => h.kind === 'direct')
+  const title =
+    n >= 4
+      ? 'SUPERNOVA'
+      : n === 3
+        ? 'TRIPLE HIT'
+        : n === 2
+          ? 'DOUBLE HIT'
+          : n
+            ? direct
+              ? 'DIRECT HIT'
+              : 'BLAST HIT'
+            : '星导引爆'
+  const box = $('salvo')
+  box.className = n > 1 ? 'multi' : n ? '' : 'miss'
+  box.firstElementChild.textContent = mine ? (n?'水雷命中':'水雷引爆') : title
+  box.lastElementChild.textContent = n
+    ? (n > 1 ? n + ' 人命中' : direct ? '精准命中' : '爆破命中') +
+      '  ·  ' +
+      victims.map((h) => names[j.players[h.other].id]).join(' / ')
+    : mine?'未造成伤害':e.kind === 'seeker_wall'
+      ? '撞壁 · 无人波及'
+      : '未命中 · ' + names[j.players[e.other].id]
+  reportUntil = time + (n > 1 ? 1.65 : n ? 1.25 : 0.8)
+  if (n) tone(direct ? 1460 : 970, 0.17, 0.1)
+  if (n > 1) tone(1820, 0.28, 0.09)
+}
 function fx(k, p, v, rawValue = 0) {
+  if(!p.i){
+    if(k==='warp_in'){tone(480,.24,.12);tone(820,.38,.08)}
+    if(k==='warp_out'){tone(260,.26,.1);announce('跃迁结束',.45)}
+    if(k==='warp_wall')announce('撞壁 · 跃迁中断',.72)
+    if(k==='warp_busy')announce('跃迁中 · 道具保留',.72)
+    if(k==='mine_drop'){tone(255,.21,.11);announce('三枚水雷已布设',.64)}
+    if(k==='mine_blocked')announce('空间不足 · 水雷保留',.68)
+  }
+  if(k==='mine_hit' && !v.i){tone(86,.22,.16);announce('触雷 · '+p.name,.74)}
+  if (k === 'pickup' && !p.i) {
+    tone(1160, 0.14, 0.095)
+    announce(itemNames[latest.capsules[rawValue].item]+' · 已装填', 0.64)
+  }
+  if (k === 'no_lock' && !p.i) announce('暂无可锁定目标 · 星导保留', 0.85)
+  if (k === 'launch') {
+    if (!p.i) {
+      tone(335, 0.21, 0.14)
+      announce('星导发射 · ' + v.name, 0.56)
+    }
+    if (!v.i) tone(714, 0.16, 0.13)
+  }
+  if (k === 'commit' && !v.i) tone(1020, 0.18, 0.13)
+  if ((k === 'impact' || k === 'direct') && !v.i) {
+    tone(94, 0.24, 0.2)
+    announce(p.name + (k === 'direct' ? ' · 直接命中' : ' · 爆炸波及'), 0.74)
+  }
+  if (k === 'lost' && !p.i) announce('目标冲线 · 星导解除', 0.64)
   if (k === 'strike' || k === 'contact') {
     burst(p, k === 'strike')
     if (!p.i || !v.i) {
@@ -307,7 +382,6 @@ function fx(k, p, v, rawValue = 0) {
     fireUntil = -1
     tone(530, 0.12, 0.056)
   }
-  if (k === 'hit') impact(p, v)
   if (p.i) return
   if (k === 'burst') {
     triggerBurstKick(v === 2)
@@ -322,7 +396,6 @@ function fx(k, p, v, rawValue = 0) {
     tone(480, 0.1, 0.06)
   }
   if (k === 'ricochet') {
-    triggerRicochet(p)
     tone(580, 0.16, 0.13)
     tone(1160, 0.24, 0.11)
     announce('◆ 弹射弧轨 · 反射加速', 0.85, 'bullseye')
@@ -349,7 +422,6 @@ function fx(k, p, v, rawValue = 0) {
   if (k === 'gate') {
     if (isV2()) {
       if (v === 1) {
-        triggerBullseye(p)
         tone(1320, 0.22, 0.12)
         tone(1760, 0.28, 0.09)
         announce('◆ 完美穿心', 0.85, 'bullseye')
@@ -407,6 +479,7 @@ function set(s) {
   resetInput()
   appStore.inMenu = s === 'menu'
   $('hud').hidden = !['play', 'count'].includes(s)
+  $('hud').classList.toggle('on-grid', s === 'count')
   $('tools').hidden = s === 'menu' || s === 'over'
   $('panel').hidden = true
   $('pause').hidden = $('hud').hidden
@@ -458,6 +531,7 @@ function start() {
     ghost: appStore.ghost,
   })
   count = 3
+  reportUntil = 0
   until = 0
   set('count')
   tone(620)
@@ -840,6 +914,75 @@ function hud(p) {
         : appStore.mouse && waiting
           ? '移动鼠标转向'
           : ''
+  const slot = g.inventory?.[p.i]
+  $('warpMeter').hidden=!slot?.warp
+  if(slot?.warp){
+    $('warpMeter').querySelector('span').textContent=(slot.warp/120).toFixed(2)+' s'
+    $('warpMeter').querySelector('i').style.width=(slot.warp/1.8)+'%'
+  }
+  $('seekerSlot').hidden = !slot
+  $('salvo').hidden = !slot || time >= reportUntil
+  const dots = ['pickupDot', 'pickupDot1', 'pickupDot2']
+  for (const id of dots) $(id).hidden = true
+  $('threat').hidden = true
+  if (slot) {
+    const m = g.seekers.find((m) => m.target === p.i)
+    if (m) {
+      const locked = m.freeze >= 0
+      $('threat').hidden = false
+      $('threat').classList.toggle('locked', locked)
+      $('threat').textContent = locked ? '▲　爆点锁定 · 远离内圈　▲' : '▼　星导追踪中 · 立即变线　▼'
+    }
+    if(!m){
+      const threat=g.mines.find(n=>{
+        const d=wrap(n.s-p.s)
+        return n.owner!==p.i && d<Math.max(72,p.v*.9) && Math.hypot(n.x-p.x,n.y-p.y)<4 &&
+        g.tick-n.born+d*120/Math.max(1,p.v)>=54
+      })
+      if(threat){
+        $('threat').hidden=false
+        $('threat').classList.add('locked')
+        $('threat').textContent='◆　前方雷区　'+Math.ceil(wrap(threat.s-p.s))+' m　◆'
+      }
+    }
+    const q = g.players[slot.target]
+    $('seekerSlot').classList.toggle('loaded', !!slot.item)
+    $('itemTitle').textContent = itemNames[slot.item] || '道具槽 · 空'
+    const box=$('seekerSlot')
+    if(box.dataset.item!==String(slot.item)){
+      box.dataset.item=slot.item
+      box.style.color=slot.item?'#'+itemColors[slot.item].toString(16).padStart(6,'0'):'#c9bcf5'
+      const symbol={
+        0:'M-9 -1H9V1H-9Z M-1 -9H1V9H-1Z',
+        1:'M0 -16 4 -8V6H-4V-8Z M-6 0 -10 6V11L-6 8Z M6 0 10 6V11L6 8Z M-3 9H3L0 17Z',
+        4:'M0 -16 5 0 14 9 0 5 -14 9 -5 0Z M0 7 4 12 0 16 -4 12Z',
+        9:'M-11 -6 0 -15 11 -6V0L0 -8 -11 0Z M-11 6 0 -3 11 6V12L0 4 -11 12Z'
+      }
+      box.querySelector('svg path:last-child').setAttribute('d',symbol[slot.item])
+    }
+    if (slot.item) {
+      const key=appStore.mouse?'右键':'空格'
+      $('itemHint').textContent = slot.item===9?(slot.warp?'跃迁中 · 已保留':key+'跃迁 · 1.5 s') : slot.item===4?(slot.canDrop?key+'布雷 · 3 枚':'暂不可布雷 · 保留'): q
+        ? (appStore.mouse ? '右键' : '空格') + '发射 · ' + names[q.id] + ' ' + Math.ceil(q.s - p.s) + ' m'
+        : '等待前方目标 · 8–220 m'
+    } else {
+      const c = g.capsules.find((c) => c.s > wrap(p.s)) || g.capsules[0]
+      const d = wrap(c.s - p.s)
+      const available = p.s + d < length * g.totalLaps
+      $('itemHint').textContent = available ? '靠近光环拾取　' + Math.ceil(d) + ' m' : '本圈补给结束'
+      if (available && d < 155) {
+        const k = g.capsules.indexOf(c)
+        dots.forEach((id, i) => {
+          const pod = g.capsules[k + i]
+          if (pod) {
+            $(id).hidden = false
+            $(id).style.background="#"+itemColors[pod.item].toString(16).padStart(6,"0")
+            place(id, pod.x, pod.y)
+          }
+        })
+      }
+    }
+  }
   if (time - lastUI < 0.045) return
   lastUI = time
   if (isCombat()) {
@@ -997,6 +1140,7 @@ function frame(now) {
     count -= dt
     if (Math.ceil(count) !== n) tone(count <= 0 ? 1100 : 620)
     if (count <= 0) {
+      $('hud').classList.remove('on-grid')
       mode = 'play'
       send('go')
       push()

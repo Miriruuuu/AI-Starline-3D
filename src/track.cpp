@@ -1,13 +1,8 @@
-#include "starline/core.hpp"
+#include "starline/replay.hpp"
 #include <fstream>
-#include <json.hpp>
 namespace star {
-using J = nlohmann::json;
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Vec, x, y, z)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Node, c, t, r, u, s, kx, ky)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Gate, s, x, y)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(RailKey, f, a)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Rail, id, kind, s0, s1, depth_min, depth_max, half_angle, gate, keys)
 string checksum(const string &data) {
   uint64_t h = 14695981039346656037ull;
   for (unsigned char c : data)
@@ -142,31 +137,60 @@ Track::Track(string key, bool bake) {
   }
   check(last == 1, "finish");
   for (auto &p : j.at("gates")) {
-    Gate g{p.at(0).get<double>() * length, p.at(1), p.at(2)};
+    Gate g;
+    auto toMeters = [&](double v) { return v < 1. ? v * length : v; };
+    if (p.is_object()) {
+      g.s = toMeters(p.at("s").get<double>());
+      g.seeded = true;
+      if (p.contains("radial")) {
+        g.r_min = p.at("radial").at(0).get<double>();
+        g.r_max = p.at("radial").at(1).get<double>();
+      }
+      check(g.r_min >= 0 && g.r_max >= g.r_min, "gate radial");
+    } else {
+      g.s = toMeters(p.at(0).get<double>());
+      g.x = p.at(1).get<double>();
+      g.y = p.at(2).get<double>();
+    }
+    double max_sq =
+        squeeze(g.s, (2.95 - floor((g.s / length - offset) * bands + .5) * tau / 3) / frequency);
     check(g.s > 0 && g.s < length && (gates.empty() || g.s > gates.back().s + 4) &&
-              hypot(g.x, g.y) + 3.85 <=
-                  radius - squeeze(g.s, (2.95 - floor((g.s / length - offset) * bands + .5) * tau / 3) /
-                                            frequency),
+              (g.seeded ? (radius - max_sq >= 3.85 + .5) : (hypot(g.x, g.y) + 3.85 <= radius - max_sq)),
           "gate");
     gates.push_back(g);
   }
   check(!gates.empty() && grid.size() == 8 && frequency > 0, "layout");
   if (j.contains("rails")) {
+    auto toMeters = [&](double v) { return v < 1. ? v * length : v; };
     for (auto &rk : j.at("rails")) {
       Rail r;
       r.id = rk.at("id");
       r.kind = rk.value("kind", string("rail"));
-      r.s0 = rk.at("s0").get<double>() * length;
-      r.s1 = rk.at("s1").get<double>() * length;
+      r.s0 = toMeters(rk.at("s0").get<double>());
+      r.s1 = toMeters(rk.at("s1").get<double>());
       r.depth_min = rk.value("depth_min", 0.);
       r.depth_max = rk.value("depth_max", v2_rail_attach_dist);
-      r.half_angle = rk.value("half_angle", 22. * tau / 360.);
       r.gate = rk.value("gate", -1);
-      for (auto &kv : rk.at("keys"))
-        r.keys.push_back({kv.at(0).get<double>(), kv.at(1).get<double>()});
+      if (rk.contains("width_deg")) {
+        r.w_min_deg = clamp(rk.at("width_deg").at(0).get<double>(), 90., 180.);
+        r.w_max_deg = clamp(rk.at("width_deg").at(1).get<double>(), r.w_min_deg, 180.);
+        r.seeded_width = true;
+        r.half_angle = (.5 * (r.w_min_deg + r.w_max_deg) * .5) * tau / 360.;
+      } else {
+        r.half_angle = rk.value("half_angle", tau * .25);
+      }
+      r.twist_deg = rk.value("twist_deg", r.kind == "rail" ? 90. : 0.);
+      if (rk.contains("keys")) {
+        for (auto &kv : rk.at("keys"))
+          r.keys.push_back({kv.at(0).get<double>(), kv.at(1).get<double>()});
+      } else {
+        r.seeded_angle = true;
+        r.keys.push_back({0., 0.});
+        r.keys.push_back({1., r.twist_deg * tau / 360.});
+      }
       check(!r.id.empty() && (r.kind == "rail" || r.kind == "pad") && r.s0 > 0 && r.s1 > r.s0 + 5 &&
                 r.s1 < length && r.depth_min >= 0 && r.depth_max > r.depth_min && r.half_angle > .05 &&
-                r.half_angle < 1.5 && r.gate >= -1 && r.gate < int(gates.size()) && r.keys.size() >= 2 &&
+                r.half_angle <= 2. && r.gate >= -1 && r.gate < int(gates.size()) && r.keys.size() >= 2 &&
                 std::abs(r.keys.front().f) < 1e-6 && std::abs(r.keys.back().f - 1.) < 1e-6,
             "rail");
       for (size_t k = 1; k < r.keys.size(); k++)

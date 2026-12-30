@@ -3,6 +3,9 @@
 #include <json.hpp>
 namespace star {
 using J = nlohmann::json;
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Gate, s, x, y)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(RailKey, f, a)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Rail, id, kind, s0, s1, depth_min, depth_max, half_angle, gate, keys)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Config, mode, hero, laps, seed, rotation, interval, rules,
                                                 assist, contest, strategy)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(TrailPoint, tick, seq, s, x, y)
@@ -17,7 +20,11 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Player, i, id, slot, plane, hits
                                                 rail_cov, rail_granted, rail_done, draft_used, trail)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Shot, owner, s, x, y, vx, vy, life)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Event, tick, seq, kind, i, other, value, s, x, y)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(State, tick, seq, players, shots, contacts)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Capsule, s, x, y, item)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Mine, id, owner, born, index, s, x, y)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Inventory, item, warp, collected)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Seeker, id, owner, target, born, freeze, s, x, y, ax, ay, path)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(State, tick, seq, players, shots, contacts, inventory, seekers, mines)
 J snapshot(const Race &);
 struct Tape {
   Config cfg;

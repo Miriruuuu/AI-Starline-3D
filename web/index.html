@@ -15,8 +15,18 @@
       <div id="ranks"></div>
       <div id="progress"></div>
       <div id="notice"></div>
+      <div id="seekerSlot" hidden>
+        <svg width="44" height="48" viewBox="-24 -26 48 52" aria-hidden="true">
+          <path d="M0 -24 21 -12V12L0 24 -21 12V-12Z" fill="#28184a" stroke="currentColor" stroke-width="2"/>
+          <path fill="currentColor" d="M0 -16 4 -8V6H-4V-8Z M-6 0 -10 6V11L-6 8Z M6 0 10 6V11L6 8Z M-3 9H3L0 17Z"/>
+        </svg>
+        <div><strong id="itemTitle"></strong><small id="itemHint"></small></div>
+      </div>
+      <div id="salvo" hidden><strong></strong><small></small></div>
+      <div id="warpMeter" hidden><b>光速跃迁</b><span></span><i></i></div>
+      <div id="threat" hidden></div>
       <div id="combat" hidden></div>
-      <div id="radar"><i id="boundary" hidden></i><b id="ring"></b><b id="dot"></b></div>
+      <div id="radar"><i id="boundary" hidden></i><b id="ring"></b><b id="pickupDot" hidden></b><b id="pickupDot1" hidden></b><b id="pickupDot2" hidden></b><b id="dot"></b></div>
       <div id="draft" hidden>
         <strong id="draftVal">尾流蓄力 0%</strong>
         <div id="draftBar"><i id="draftFill"></i></div>

@@ -5,15 +5,31 @@
 namespace star {
 static const string engine_v1 = "starline-1.0-" __clang_version__;
 static const string engine_v2 = "starline-2.0-m3a-" __clang_version__;
-static string engineFor(int rules) { return rules >= 2 ? engine_v2 : engine_v1; }
+static string engineFor(const Config &cfg) {
+  if (cfg.rules == 2 && cfg.mode == "battle") return "starline-2.0-arsenal1-" __clang_version__;
+  return cfg.rules >= 2 ? engine_v2 : engine_v1;
+}
 static void ensure(bool b, string why) {
   if (!b)
     throw std::runtime_error("Replay: " + why);
 }
 J snapshot(const Race &r) {
-  return {{"tick", r.tick},      {"time", r.time()},   {"players", r.players}, {"shots", r.shots},
+  J j = {{"tick", r.tick},      {"time", r.time()},   {"players", r.players}, {"shots", r.shots},
           {"order", r.rank()},   {"combat", r.combat}, {"assist", r.cfg.assist},
           {"rules", r.cfg.rules}};
+  if (!r.inventory.empty()) {
+    j["totalLaps"] = r.cfg.laps;
+    j["inventory"] = r.inventory;
+    j["mines"] = r.mines;
+    j["seekers"] = r.seekers;
+    j["capsules"] = r.capsules;
+    for (auto &p : r.players) {
+      auto &slot = j["inventory"][p.i];
+      slot["target"] = r.targetFor(p);
+      slot["canDrop"] = r.canDrop(p);
+    }
+  }
+  return j;
 }
 Tape::Tape(const Race &r) : cfg(r.cfg), track(r.tr.id), digest(r.tr.digest), keys{r} {
   for (auto &p : r.players)
@@ -40,7 +56,7 @@ void Tape::save(string path) const {
     }
   J j = {{"result", result},
          {"format", cfg.rules >= 2 ? 2 : 1},
-         {"engine", engineFor(cfg.rules)},
+         {"engine", engineFor(cfg)},
          {"rules", cfg.rules},
          {"track", track},
          {"digest", digest},
@@ -68,9 +84,9 @@ Tape::Tape(string path) {
   ensure(sum == checksum(raw), "checksum");
   auto j = J::from_msgpack(raw);
   int r = j.at("rules").get<int>();
-  ensure((r == 1 || r == 2) && j.at("format") == (r >= 2 ? 2 : 1) && j.at("engine") == engineFor(r),
-         "incompatible version");
   j.at("cfg").get_to(cfg);
+  ensure((r == 1 || r == 2) && j.at("format") == (r >= 2 ? 2 : 1) && j.at("engine") == engineFor(cfg),
+         "incompatible version (use the matching STARLINE build)");
   ensure(cfg.rules == r, "incompatible rules");
   j.at("track").get_to(track);
   j.at("digest").get_to(digest);

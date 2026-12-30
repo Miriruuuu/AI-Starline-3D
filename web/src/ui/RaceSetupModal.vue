@@ -325,7 +325,7 @@ onBeforeUnmount(() => {
                 data-rules="2"
                 @click="setRules(2)"
               >
-                v2 爆发新玩法
+                v2 爆发竞速
               </button>
               <button
                 type="button"

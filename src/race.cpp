@@ -1,12 +1,74 @@
 #include "starline/core.hpp"
 namespace star {
-Race::Race(const Track &t, Config c) : tr(t), cfg(c), combat(c.mode == "battle") {
+static uint64_t splitmix(uint64_t &state) {
+  uint64_t z = (state += 0x9e3779b97f4a7c15ull);
+  z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+  z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+  return z ^ (z >> 31);
+}
+static double rand01(uint64_t &state) { return (splitmix(state) >> 11) * (1. / 9007199254740992.); }
+
+Race::Race(const Track &t, Config c) : tr(t), cfg(c), combat(c.mode == "battle"), gates(t.gates), rails(t.rails) {
   if (std::find(t.modes.begin(), t.modes.end(), c.mode) == t.modes.end() || c.hero < 0 || c.hero > 7 ||
       c.rotation < 0 || c.rotation > 7 || c.laps < 1 || c.laps > 3 || c.interval < 1 || c.interval > 120 ||
       (c.rules != 1 && c.rules != 2))
     throw std::runtime_error("invalid rules");
   if (c.contest || !combat)
     cfg.assist = false;
+  if (c.rules >= 2) {
+    uint64_t rng = 0x517cc1b727220a95ull ^ uint64_t(c.seed) * 0x9e3779b97f4a7c15ull;
+    for (unsigned char ch : t.digest)
+      rng = (rng ^ ch) * 1099511628211ull;
+    for (auto &g : gates) {
+      if (!g.seeded)
+        continue;
+      double max_sq = t.squeeze(
+          g.s, (2.95 - floor((g.s / t.length - t.offset) * t.bands + .5) * tau / 3) / t.frequency);
+      double safe = max(0., t.radius - max_sq - v2_gate_radius - .35);
+      double r0 = min(g.r_min, safe), r1 = min(g.r_max, safe);
+      double rad = r0 + (r1 - r0) * rand01(rng);
+      double ang = rand01(rng) * tau;
+      g.x = cos(ang) * rad;
+      g.y = sin(ang) * rad;
+    }
+    for (size_t k = 0; k < rails.size(); k++) {
+      auto &r = rails[k];
+      if (r.seeded_width) {
+        double lo = clamp(r.w_min_deg, 90., 180.);
+        double hi = clamp(r.w_max_deg, lo, 180.);
+        double w_deg = lo + (hi - lo) * rand01(rng);
+        r.half_angle = (w_deg * .5) * tau / 360.;
+      }
+      if (r.seeded_angle) {
+        double a0 = rand01(rng) * tau;
+        for (size_t prev = 0; prev < k; prev++) {
+          if (max(r.s0, rails[prev].s0) < min(r.s1, rails[prev].s1)) {
+            a0 = rails[prev].angle(.5) + tau * .5;
+            break;
+          }
+        }
+        double dir = rand01(rng) < .5 ? 1. : -1.;
+        double twist = (r.kind == "pad" ? 0. : dir * std::abs(r.twist_deg)) * tau / 360.;
+        r.keys = {{0., a0}, {1., a0 + twist}};
+      }
+    }
+  }
+  if (combat && cfg.rules == 2) {
+    inventory.resize(8);
+    // Positions between gates and outside the 39 m shoulders of the squeeze bands.
+    auto group = [&](double fraction, double a) {
+      // Shift the equilateral formation so one pickup includes the centreline.
+      constexpr int choices[] = {warpItem,mineItem,seekerItem};
+      int groupId=int(capsules.size()/3);
+      for(int j=0;j<3;++j) {
+        double b=a+j*tau/3;
+        capsules.push_back({fraction*t.length,4.4*cos(b)-1.8*cos(a),4.4*sin(b)-1.8*sin(a),choices[(groupId+j)%3]});
+      }
+    };
+    if (t.id == "chord") {
+      group(.133,0); group(.60,2.82); group(.82,-1.25);
+    } else for (int k = 0; k < 6; ++k) group(.105+k/6.,.32+k*2.4);
+  }
   for (int i = 0; i < (c.mode == "solo" ? 1 : 8); i++) {
     Player p;
     p.i = i;
@@ -18,9 +80,9 @@ Race::Race(const Track &t, Config c) : tr(t), cfg(c), combat(c.mode == "battle")
     if (c.rules >= 2) {
       p.fuel = v2_max_fuel;
       p.energy = 100.;
-      p.rail_cov.assign(t.rails.size(), 0.);
-      p.rail_granted.assign(t.rails.size(), 0);
-      p.rail_done.assign(t.rails.size(), 0);
+      p.rail_cov.assign(rails.size(), 0.);
+      p.rail_granted.assign(rails.size(), 0);
+      p.rail_done.assign(rails.size(), 0);
     }
     players.push_back(p);
   }
@@ -41,7 +103,7 @@ Commands Race::bots() const {
     if (p.done)
       continue;
     auto &n = tr.at(p.s + p.v * .29);
-    auto g = tr.next(p.s);
+    auto g = nextGate(p.s);
     int style = cfg.strategy[p.i];
     double skill = style == 1 ? 2 : style == 2 ? 7 : style == 3 ? 6 : p.i;
     double now = time() + dt, a = skill * 2.4 + now * .54 + (cfg.seed % 10007) * .017;
@@ -101,6 +163,7 @@ Commands Race::bots() const {
       result[p.i] = {((x - p.x) * 3.7 - p.vx * 2.1 + n.kx * p.v * p.v * assist) / 48,
                      ((y - p.y) * 3.7 - p.vy * 2.1 + n.ky * p.v * p.v * assist) / 48, want_burst, false,
                      false};
+      if (!inventory.empty() && style != 1) itemBot(p, result[p.i]);
     } else {
       result[p.i] = {((x - p.x) * 3.7 - p.vx * 2.1 + n.kx * p.v * p.v * assist) / 48,
                      ((y - p.y) * 3.7 - p.vy * 2.1 + n.ky * p.v * p.v * assist) / 48,
@@ -151,8 +214,8 @@ void Race::fly(Player &p, PilotAction a, double leader) {
       p.chain_timer = 0;
     };
     auto find_arc = [&](double s_w, double ang, const char *kind, double pad_ang = 0.) -> int {
-      for (size_t k = 0; k < tr.rails.size(); k++) {
-        const auto &rail = tr.rails[k];
+      for (size_t k = 0; k < rails.size(); k++) {
+        const auto &rail = rails[k];
         if (rail.kind != kind || s_w < rail.s0 || s_w > rail.s1)
           continue;
         double f = clamp((s_w - rail.s0) / (rail.s1 - rail.s0), 0., 1.);
@@ -162,13 +225,18 @@ void Race::fly(Player &p, PilotAction a, double leader) {
       }
       return -1;
     };
+    const bool warping = !inventory.empty() && inventory[p.i].warp>0;
+    auto kickSpeed = [&](double cap, double kick) {
+      if (!inventory.empty() && (warping || p.v>cap)) return min(warping?warpTop:max(p.v,cap),p.v+kick);
+      return min(cap,p.v+kick);
+    };
     auto grant_free_burst = [&](double kick = v2_burst_kick, double single_top = v2_burst_top) {
       if (p.burst == 0)
         p.burst_seq++;
       if (!(p.burst_mask & 2)) {
         bool stacked = (p.burst_mask & 1) != 0;
         p.burst_mask |= 2;
-        p.v = min(stacked ? max(v2_stack_top, single_top + 10.) : single_top, p.v + kick);
+        p.v = kickSpeed(stacked ? max(v2_stack_top, single_top + 10.) : single_top, kick);
         p.burst = v2_burst_ticks;
         emit("burst", p, stacked ? 2 : 1, kick);
       } else {
@@ -183,7 +251,7 @@ void Race::fly(Player &p, PilotAction a, double leader) {
       bool stacked = (p.burst_mask & 2) != 0;
       p.burst_mask |= 1;
       p.burst = v2_burst_ticks;
-      p.v = min(stacked ? v2_stack_top : v2_burst_top, p.v + v2_burst_kick);
+      p.v = kickSpeed(stacked ? v2_stack_top : v2_burst_top, v2_burst_kick);
       p.manual_bursts++;
       emit("burst", p, stacked ? 2 : 0, v2_burst_kick);
     }
@@ -226,10 +294,15 @@ void Race::fly(Player &p, PilotAction a, double leader) {
     double cruise_top = p.rail_attached ? max(v2_rail_speed, base_cruise) : base_cruise;
     double top = active ? (p.burst_mask == 3 ? v2_stack_top : v2_burst_top) : cruise_top;
     double accel = active ? v2_burst_accel : p.rail_attached ? 64. : 27.;
-    p.v += clamp(top - p.v, -dt * v2_burst_decel, dt * accel);
+    if(warping){top=warpTop;accel=205.;}
+    double decel=!inventory.empty() && p.v>v2_stack_top ? 92. : v2_burst_decel;
+    p.v += clamp(top - p.v, -dt * decel, dt * accel);
     auto &n = tr.at(p.s);
     double bend = max(.48, 1 - p.x * n.kx - p.y * n.ky);
     double lateral = p.v * p.v / bend * (1 - clamp(1 - p.v / 83, .15, .82));
+    // Preserve steering authority at jump speed and blend back during coast.
+    if (!inventory.empty() && (warping || p.v>v2_stack_top))
+      lateral=min(lateral, (warping ? 5200. : 5200.+(warpTop-p.v)*205.) / bend);
     double old_x = p.x, old_y = p.y;
     double room = tr.radius - 1.24 - (combat ? tr.squeeze(p.s + p.v * dt / bend, time()) : 0);
 
@@ -243,7 +316,7 @@ void Race::fly(Player &p, PilotAction a, double leader) {
       v_t += (a.x * 42 - drag * v_t) * dt;
       double rail_da = 0.;
       if (p.on_rail >= 0) {
-        const auto &rail = tr.rails[p.on_rail];
+        const auto &rail = rails[p.on_rail];
         double len = max(1e-6, rail.s1 - rail.s0);
         double f0 = clamp((cur_w - rail.s0) / len, 0., 1.);
         double f1 = clamp((cur_w + p.v * dt / bend - rail.s0) / len, 0., 1.);
@@ -268,7 +341,7 @@ void Race::fly(Player &p, PilotAction a, double leader) {
       double ang = r > 1e-4 ? atan2(p.y, p.x) : 0.;
       // Magnetic capture onto Star-Rail when within attach_dist or colliding (and not in detach immunity)
       int rk = p.rail_detach_cd == 0 ? find_arc(cur_w, ang, "rail") : -1;
-      if (rk >= 0 && room - r <= tr.rails[rk].depth_max) {
+      if (rk >= 0 && room - r <= rails[rk].depth_max) {
         double nx = r > 1e-4 ? p.x / r : cos(ang), ny = r > 1e-4 ? p.y / r : sin(ang);
         double tx = -ny, ty = nx;
         double v_t = p.vx * tx + p.vy * ty;
@@ -280,6 +353,11 @@ void Race::fly(Player &p, PilotAction a, double leader) {
         p.on_rail = rk;
         emit("rail_attach", p, rk, 0);
       } else if (r > room) {
+        if(warping) {
+          inventory[p.i].warp=0;
+          p.v=min(p.v,v2_stack_top);
+          emit("warp_wall",p);
+        }
         double x = p.x / r, y = p.y / r, vn = max(0., x * p.vx + y * p.vy);
         p.x = x * room;
         p.y = y * room;
@@ -311,16 +389,16 @@ void Race::fly(Player &p, PilotAction a, double leader) {
     double old = p.s;
     double old_w = tr.wrap(old);
     int gi = 0;
-    for (int k = 0; k < int(tr.gates.size()); k++)
-      if (tr.gates[k].s > old_w) {
+    for (int k = 0; k < int(gates.size()); k++)
+      if (gates[k].s > old_w) {
         gi = k;
         break;
       }
-    auto g = tr.gates[gi];
+    auto g = gates[gi];
     double ds = p.v * dt / bend;
     p.s += ds;
     if (p.rail_attached && p.on_rail >= 0 && ds > 0) {
-      const auto &rail = tr.rails[p.on_rail];
+      const auto &rail = rails[p.on_rail];
       double len = rail.s1 - rail.s0;
       p.rail_cov[p.on_rail] = min(len, p.rail_cov[p.on_rail] + ds);
     }
@@ -345,11 +423,11 @@ void Race::fly(Player &p, PilotAction a, double leader) {
         grant_free_burst();
         emit("gate", p, bullseye ? 1 : 0, d / v2_gate_radius);
       }
-      for (size_t k = 0; k < tr.rails.size(); k++) {
-        if (tr.rails[k].kind == "rail" && tr.rails[k].gate == gi && !p.rail_done[k]) {
+      for (size_t k = 0; k < rails.size(); k++) {
+        if (rails[k].kind == "rail" && rails[k].gate == gi && !p.rail_done[k]) {
           p.rail_done[k] = 1;
           if (hit_gate) {
-            double q = clamp(p.rail_cov[k] / (tr.rails[k].s1 - tr.rails[k].s0), 0., 1.);
+            double q = clamp(p.rail_cov[k] / (rails[k].s1 - rails[k].s0), 0., 1.);
             if (q >= v2_rail_chain_q) {
               emit("rail_gate", p, int(k), q);
               chain_earned = true;
@@ -450,6 +528,10 @@ void Race::fly(Player &p, PilotAction a, double leader) {
   }
 }
 void Race::resolve(Player &a, Player &b, int pass) {
+  if (!inventory.empty() && (inventory[a.i].warp || inventory[b.i].warp)) {
+    contacts[a.i*8+b.i] = tick + 2;
+    return;
+  }
   double gap = tr.delta(b.s - a.s);
   if (std::abs(gap) >= 3.25)
     return;
@@ -552,13 +634,30 @@ void Race::step(const Commands &inputs) {
   for (auto &p : players)
     leader = max(leader, p.s);
   Commands cmd{};
+  std::array<Vec,8> before{};
   for (auto &p : players)
     if (!p.done) {
+      before[p.i] = {p.s, p.x, p.y};
       cmd[p.i] = inputs[p.i].valid(cfg.rules);
+      if (!inventory.empty()) {
+        auto &slot=inventory[p.i];
+        if(slot.warp && --slot.warp==0) emit("warp_out",p);
+        if(slot.item==warpItem && !p.prev_fire && cmd[p.i].fire) {
+          if(slot.warp) emit("warp_busy",p);
+          else {
+            slot.item=0;
+            slot.warp=warpTicks;
+            p.v=min(warpTop,p.v+36.);
+            emit("warp_in",p);
+          }
+        }
+      }
       fly(p, cmd[p.i], leader);
+      if(p.done && !inventory.empty()) inventory[p.i].warp=0;
     }
   if (combat)
     battle(cmd);
+  if (!inventory.empty()) items(cmd, before);
   if (cfg.rules >= 2 && cfg.mode != "solo") {
     // 1. Update burst trails (expire > 240 ticks, sample active burst polylines)
     for (auto &q : players) {
@@ -612,7 +711,7 @@ void Race::step(const Commands &inputs) {
             p.draft_ticks++;
             if (p.draft_ticks >= v2_draft_full_ticks) {
               double before = p.v;
-              p.v = min(v2_burst_top, p.v + v2_draft_surge);
+              p.v = min(inventory.empty()?v2_burst_top:inventory[p.i].warp?warpTop:max(v2_burst_top,p.v), p.v + v2_draft_surge);
               p.draft_used[q.i] = seq;
               p.draft_cd = v2_draft_cd;
               p.slingshots++;

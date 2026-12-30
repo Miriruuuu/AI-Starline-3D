@@ -36,11 +36,7 @@ export const appStore = reactive({
   hero: savedPilot.slot,
   pilotModel: savedPilot.id,
   trackId: track.id as string,
-  worldId: (isWorldId(urlWorld)
-    ? urlWorld
-    : isWorldId(track.world)
-      ? track.world
-      : 'event-horizon') as WorldId,
+  worldId: (isWorldId(urlWorld) ? urlWorld : isWorldId(track.world) ? track.world : 'event-horizon') as WorldId,
   craftId: getCraftSpec(localStorage.getItem('starline.craft')).id,
 
   laps: LAPS,
@@ -73,7 +69,13 @@ export function getRecordKey(
 ): string {
   const parts =
     rules >= 2
-      ? ['starline.best', 'v2', trackId, mode, mode === 'battle' && assist ? 'assist' : 'standard']
+      ? [
+          'starline.best',
+          mode === 'battle' ? 'v2-arsenal1' : 'v2',
+          trackId,
+          mode,
+          mode === 'battle' && assist ? 'assist' : 'standard',
+        ]
       : ['starline.best', trackId, mode, mode === 'battle' && assist ? 'assist' : 'standard']
   return parts.join('.')
 }

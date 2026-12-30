@@ -81,12 +81,12 @@ struct Child {
 string observation(const Race &r, int i) {
   auto &p = r.players[i];
   auto &t = r.tr;
-  auto g = t.next(p.s);
+  auto g = r.nextGate(p.s);
   auto &n = t.at(p.s + p.v * .29);
   auto radius = [&](double d) { return t.radius - (r.combat ? t.squeeze(p.s + d, r.time()) : 0); };
   std::ostringstream o;
   o.precision(12);
-  int proto = r.cfg.rules >= 2 ? 2 : 1;
+  int proto = r.inventory.empty() ? r.cfg.rules : 5;
   o << proto << " " << r.tick << " " << i << " " << r.cfg.interval << " " << r.combat << " " << r.cfg.assist
     << " " << r.cfg.laps << " " << r.cfg.seed << " " << t.length << " " << t.wrap(g.s - p.s) << " " << g.x
     << " " << g.y << " " << n.kx << " " << n.ky << " " << radius(0) << " " << radius(30) << " "
@@ -102,6 +102,20 @@ string observation(const Race &r, int i) {
   for (auto &b : r.shots)
     o << " " << b.owner << " " << b.s << " " << b.x << " " << b.y << " " << b.vx << " " << b.vy << " "
       << b.life;
+  if (proto == 5) {
+    for (auto &q : r.players) {
+      auto &slot = r.inventory[q.i];
+      o << " " << slot.item << " " << slot.collected << " " << r.targetFor(q) << " " << slot.warp << " " << r.canDrop(q);
+    }
+    o << " " << r.capsules.size();
+    for (auto &c : r.capsules) o << " " << c.s << " " << c.x << " " << c.y << " " << c.item;
+    o << " " << r.seekers.size();
+    for (auto &m : r.seekers)
+      o << " " << m.id << " " << m.owner << " " << m.target << " " << m.born << " " << m.freeze
+        << " " << m.s << " " << m.x << " " << m.y << " " << m.ax << " " << m.ay;
+    o << " " << r.mines.size();
+    for(auto &m:r.mines) o<<" "<<m.id<<" "<<m.owner<<" "<<m.born<<" "<<m.index<<" "<<m.s<<" "<<m.x<<" "<<m.y;
+  }
   return o.str() + "\n";
 }
 Drivers::Drivers(Tape &t, vector<string> paths, int ms) : timeout(ms) {
@@ -149,8 +163,14 @@ Commands Drivers::decide(const Race &r, Tape &t) {
           if (status == "wait")
             continue;
           pending &= ~(1u << i);
-          if (status == "ok")
+          if (status == "ok") {
+            if (!r.inventory.empty()) {
+              bool pressed = a.fire;
+              a.fire = pressed && !itemHeld[i];
+              itemHeld[i] = pressed;
+            }
             held[i] = a;
+          }
           else
             fail(i, status);
         }

@@ -112,7 +112,7 @@ function modePB(mode: RaceMode): string | null {
                 <span>PB {{ modePB(m.id) }}</span>
               </span>
             </span>
-            <span class="blade-desc">{{ m.desc }}</span>
+            <span class="blade-desc">{{ m.id==='battle' && appStore.rules===2 ? '周期缩管抢位 · 星导追击与闪避 · 率先冲线' : m.desc }}</span>
           </span>
         </button>
       </nav>

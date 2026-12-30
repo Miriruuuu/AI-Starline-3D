@@ -7,6 +7,7 @@ struct Child;
 struct Drivers {
   std::array<std::unique_ptr<Child>, 8> bots;
   Commands held{};
+  std::array<bool,8> itemHeld{};
   int timeout;
   Drivers(Tape &, vector<string> paths, int timeout = 25);
   ~Drivers();

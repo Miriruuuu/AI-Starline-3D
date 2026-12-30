@@ -1,16 +1,74 @@
-# 配一条赛道
+# STARLINE 赛道配置与种子布局规范（v1 / v2）
 
-复制 assets/tracks/wave.json 到 assets/tracks/test.json，改 id 为 test、name 为显示名，修改 points 中的 Y 或 X。重启 host 前先从项目根目录运行以下命令。
+复制 `assets/tracks/wave.json` 到 `assets/tracks/test.json`，修改 `id`、`name` 与控制点 `points` 即可创建新赛道。重启 `starline_host` 前，请在项目根目录运行以下命令校验几何与多局稳定性：
 
-~~~powershell
+```powershell
 ./build/starline_arena.exe --track test --bake build/test.frames
-./build/starline_arena.exe --track test --seeds '1,2,3' --rotate --quiet
-~~~
+./build/starline_arena.exe --track test --rules 2 --seeds '0,1,2,3' --rotate --quiet
+```
 
-重启后从下拉列表选择它，点赛道预览检查俯视和侧视金环。只有 .json 源配置放进 tracks。新增赛道默认启动时烘焙，--bake 可导出同一几何供检查。arc 是特例，直接读取原型 arc.frames，修改它的控制点时请改用新 ID。
+---
 
-- id 限小写英文、数字、下划线和短横线。版本 version、世界 world（支持 event-horizon、clockwork、atlantis、celestial、frostheim、evergreen）、modes 数组（solo、classic、battle）进入摘要。
-- points 是米制闭合控制点，不重复末点。向心 Catmull-Rom，6400 段估算弧长，samples 个等距截面。平行移动初始右轴并沿圈分配接缝扭转。原始参考文件由 tools/freeze.mjs 导出。
-- radius 为管壁半径，选手中心留 1.24 米。bands 是缩管数，需为 3 的倍数，offset 为首处圈长比例。depth、pulse 是平均和振幅，frequency 单位为弧度每秒。喉部两侧 14 米平段，再各 25 米缓肩。仅战斗模式收缩。
-- grid 是八个 [x,y] 出发点。gates 是有序 [圈长比例,x,y] 数组，金环半径 3.85 米。planes 递增且以 1 结束，检查面不可跳过。
-- 加载时校验法线、闭合、出发间距、最小净空、金环最窄时的可达性、世界径向边界。径向检查无法覆盖每件场景装饰或排除自交，请实飞检查。Web 预览是二维投影，未包含管壁厚度。
+## 1. 基础几何与通用字段（v1 / v2 共用）
+
+- **`id`**：仅限小写英文、数字、下划线与短横线；`version`、`world`（支持 `event-horizon`、`clockwork`、`atlantis`、`celestial`、`frostheim`、`evergreen`）、`modes`（`solo`、`classic`、`battle`）均进入赛道摘要（`digest`）。
+- **`points`**：米制闭合控制点数组，不重复末点。内核以向心 Catmull-Rom 经 6400 段弧长重采样生成 `samples` 个等距截面，平行移动初始右轴并沿圈均匀分配接缝扭转。`arc` 为冻结特例，默认读取 `arc.frames`；修改控制点时请改用新 ID。
+- **`radius`**：管壁半径（`m`），选手碰撞体净空预留 `1.24 m`。
+- **动态缩管（仅 `battle` 生效）**：`bands` 为缩管数（须为 3 的倍数），`offset` 为首处圈长比例，`depth`、`pulse` 分别为平均深度与振幅，`frequency` 为角频率（`rad/s`）。喉部两侧各 `14 m` 平直最窄段，向外各 `25 m` 缓肩。
+- **`grid`**：8 个发车点 `[x, y]`；`planes`：严格递增且以 `1.0` 结尾的有序检查面比例，不可跳过。
+- **加载校验**：内核加载时严格检查法线正交、闭合连续、出发间距、最小净空、世界径向边界（`r + 60 < |c| < 327 - r`）及机关合法性。
+
+---
+
+## 2. Gameplay v2 种子驱动布局规范（`rules = 2`）
+
+为了兼顾**单人计时公平性**与**多人/AI 对局的防背图与高重玩度**，v2 采用**「赛道定骨架、种子定细节」**机制：
+
+### 2.1 种子策略（按模式分流）
+| 模式 | 默认种子策略 | 说明 |
+|---|---|---|
+| `solo`（极限计时） | 固定 **`seed = 0`** | 保证同赛道 PB 与幽灵追逐在完全一致的环位与滑轨上公平比拼 |
+| `classic` / `battle`（多人竞速） | 每局自动生成新 `seed`（或由赛事指定） | 每局环位与滑轨宽度/方位均有变化；录像 `.slr` 记录 `cfg.seed` 并 100% 复现 |
+
+### 2.2 加速环（`gates`）配置
+支持两种写法（可混用，按 `s` 升序排列）：
+- **固定坐标写法（兼容 v1）**：`[s_or_frac, x, y]`（`0 < s < 1` 视为圈长比例，`>= 1` 视为前进米数）。
+- **种子动态写法（v2 推荐）**：仅配置前进位置对象，截面 `(x, y)` 由对局 `seed` 在安全净空内确定性生成：
+  ```json
+  { "s": 420, "radial": [2.5, 6.5] }
+  ```
+  - `s`：前进到多少米会遇到（若 `< 1.0` 按圈长比例换算为米）；
+  - `radial`（可选）：距管心半径的软区间 `[min_r, max_r]`，默认 `[2.2, 6.2]`；
+  - **安全净空自动钳位**：内核按该处 `battle` 最大缩管深度自动限制最大半径 `max_safe = R - squeeze_max(s) - 3.85 - 0.35`，确保任何种子都不会生成卡入管壁或喉部的不可达金环。
+
+### 2.3 星弦弧轨与弹射弧轨（`rails`）配置
+两种滑轨共享同一结构，通过 `kind` 区分（`"rail"` = 青色磁吸星弦弧轨，`"pad"` = 金橙色弹射弧轨）：
+
+```json
+{
+  "id": "rail-climb",
+  "kind": "rail",
+  "s0": 125,
+  "s1": 355,
+  "width_deg": [105, 135],
+  "twist_deg": 90,
+  "gate": 0
+}
+```
+
+| 字段 | 必填 | 说明 |
+|---|:---:|---|
+| `id` | 是 | 赛道内唯一标识 |
+| `kind` | 是 | `"rail"`（磁吸星弦滑轨）或 `"pad"`（反射弹射弧轨） |
+| `s0`, `s1` | 是 | 起止前进位置（`>= 1` 为米数，`< 1` 为圈长比例），须满足 `0 < s0 < s1 < length` |
+| `width_deg` | 推荐 | **宽度软区间 `[min_deg, max_deg]`**；内核强制钳位在 **硬上限 `90° ~ 180°`** 内，实际宽度由对局 `seed` 在软区间内确定性采样（兼容旧固定字段 `half_angle`） |
+| `keys` | 可选 | 若显式给出 `[[f, rad], ...]` 则按固定方位铺设；若省略则由对局 `seed` 自动确定起始方位角，并按 `twist_deg`（默认 `rail: ±90°`、`pad: 0°`）生成平滑沿程曲线，且自动错开同里程段的其他滑轨 |
+| `gate` | 可选 | 关联加速环索引（默认 `-1`） |
+
+### 2.4 C++ 唯一裁判与前端同步
+- 每局的 `gates` 与 `rails` 均由 C++ 内核使用确定性 `SplitMix64(track_hash ^ seed)` 一次性解析；
+- `starline_host` 在开局 `ready` 消息中将本局已解析的 `gates` 与 `rails` 下发至 Web 前端渲染，确保物理判定、AI 观测、3D 画面与 `.slr` 回放复算 **100% 零误差一致**。
+
+## P1.1 战斗补给
+
+arc 和 wave 每圈六组，里程比例 0.105 + k/6，方向角 a = 0.32 + 2.4k。chord 三组，里程比例 0.133、0.60、0.82，方向角分别为 0、2.82、−1.25 弧度。每组外接圆半径 4.4 m，三个顶点从 a 起等分，整体向 a 的反方向偏移 1.8 m。每枚拾取半径 3.5 m。固定布局随引擎版本区分，原赛道几何摘要不变。

@@ -52,6 +52,11 @@ export async function setActiveTrack(id) {
   return track
 }
 
+export function applyMatchLayout(nextGates, nextRails) {
+  if (Array.isArray(nextGates) && nextGates.length) gates = nextGates
+  if (Array.isArray(nextRails)) rails = nextRails
+}
+
 export const clamp = (x, a, b) => max(a, min(b, x))
 export const wrap = (s) => ((s % length) + length) % length
 

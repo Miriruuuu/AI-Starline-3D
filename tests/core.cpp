@@ -235,10 +235,26 @@ int main() try {
     Track chord("chord");
     require(chord.rails.size() == 3 && chord.length > 650 && chord.length < 950, "chord track");
 
-    // 1. Magnetic Star-Rail attach (no bounce, speeds up to 84 m/s, no extra fuel regen),
+    // 1. Seeded track layout determinism + 90..180 deg hard clamp + different seeds vary layout
+    {
+      Config cs0 = c2, cs42 = c2;
+      cs0.seed = 0;
+      cs42.seed = 42;
+      Race ra(chord, cs0), rb(chord, cs42), rc(chord, cs42);
+      require(rb.gates[0].x == rc.gates[0].x && rb.gates[0].y == rc.gates[0].y &&
+                  rb.rails[0].half_angle == rc.rails[0].half_angle &&
+                  rb.rails[0].keys[0].a == rc.rails[0].keys[0].a,
+              "v2 seeded layout deterministic");
+      require(ra.gates[0].x != rb.gates[0].x || ra.gates[0].y != rb.gates[0].y, "v2 seeded gate varies");
+      for (const auto &rl : rb.rails)
+        require(rl.half_angle >= tau * .125 - 1e-6 && rl.half_angle <= tau * .25 + 1e-6,
+                "v2 rail width hard clamp 90..180 deg");
+    }
+
+    // 2. Magnetic Star-Rail attach (no bounce, speeds up to 96 m/s, no extra fuel regen),
     //    intentional inward detach + re-attach immunity window!
     Race rRail(chord, c2);
-    const auto &rail0 = chord.rails[0];
+    const auto &rail0 = rRail.rails[0];
     double roomR = chord.radius - 1.24;
     double a0 = rail0.angle(0.);
     rRail.players[0].s = rail0.s0 + 1.;
@@ -266,8 +282,8 @@ int main() try {
     require(!rRail.players[0].rail_attached && rRail.players[0].rail_detach_cd == v2_rail_detach_cd - 1,
             "v2 rail detach immunity");
 
-    // 2. Ricochet Pad: fast impact -> inward reflection + free burst + chain; slow impact -> normal wall hit
-    const auto &pad = chord.rails[1];
+    // 3. Ricochet Pad: fast impact -> inward reflection + free burst + chain; slow impact -> normal wall hit
+    const auto &pad = rRail.rails[1];
     double ap = pad.angle(0.5);
     auto testPad = [&](double fwdV, double outVn) {
       Race rp(chord, c2);

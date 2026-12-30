@@ -71,5 +71,12 @@ export function sample(now) {
     for (const k of ['x', 'y', 's', 'v', 'vx', 'vy']) v[k] = q[k] + (p[k] - q[k]) * f
     return v
   })
-  return { ...b, players, time: a.time + (b.time - a.time) * f }
+  const seekers = b.seekers?.map((m) => {
+    const prev = a.seekers?.find((q) => q.id === m.id)
+    if (!prev) return m
+    const v = { ...m }
+    for (const k of ['s', 'x', 'y']) v[k] = prev[k] + (m[k] - prev[k]) * f
+    return v
+  })
+  return { ...b, players, seekers, time: a.time + (b.time - a.time) * f }
 }
