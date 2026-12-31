@@ -10,15 +10,18 @@
 namespace star {
 constexpr double tau = 2 * std::numbers::pi, dt = 1. / 120;
 constexpr int v2_cell = 8400, v2_max_cells = 3, v2_max_fuel = v2_cell * v2_max_cells, v2_regen = 6,
-              v2_burst_ticks = 96, v2_pad_cd = 40, v2_rail_detach_cd = 54, v2_chain_ticks = 240,
-              v2_trail_life = 240, v2_draft_full_ticks = 72, v2_draft_cd = 180;
-constexpr double v2_cruise = 60., v2_burst_kick = 15., v2_burst_top = 100., v2_stack_top = 115.,
-                 v2_burst_accel = 76., v2_burst_decel = 25., v2_gate_radius = 3.85, v2_bullseye_ratio = .25,
-                 v2_gate_base = .12, v2_gate_bonus = .18, v2_rail_attach_dist = 2.6, v2_rail_speed = 96.,
+              v2_burst_ticks = 96, v2_mini_burst_ticks = 42, v2_pad_cd = 40, v2_rail_detach_cd = 54,
+              v2_chain_ticks = 240, v2_trail_life = 240, v2_draft_full_ticks = 72, v2_draft_cd = 180;
+constexpr double v2_cruise = 60., v2_burst_kick = 15., v2_mini_kick = 8., v2_burst_top = 100., v2_stack_top = 115.,
+                 v2_burst_accel = 76., v2_burst_decel = 25., v2_gate_radius = 3.85, v2_open_mini_radius = 4.8,
+                 v2_bullseye_ratio = .25, v2_gate_base = .12, v2_gate_bonus = .18, v2_mini_gate_base = .05,
+                 v2_mini_gate_bonus = .05, v2_rail_attach_dist = 2.6, v2_rail_speed = 96.,
                  v2_rail_detach_pull = .45, v2_pad_min_v = 45., v2_pad_min_vn = 2.5, v2_pad_min_out_vn = 18.,
                  v2_pad_gain = 1.45, v2_pad_max_vn = 30., v2_pad_kick = 22., v2_pad_top = 108.,
                  v2_rail_chain_q = .60, v2_draft_min_gap = 4., v2_draft_max_gap = 100., v2_draft_enter = 4.2,
-                 v2_draft_pull = 6., v2_draft_surge = 14.;
+                 v2_draft_pull = 6., v2_draft_surge = 14., v2_axle_taper = 28., v2_axle_gear_omega = .58,
+                 v2_axle_hand_half = .14, v2_axle_win_half = .52;
+constexpr int v2_axle_gears = 6, v2_axle_win_burst = 54;
 using std::clamp;
 using std::hypot;
 using std::max;
@@ -48,8 +51,8 @@ struct Node {
   double s, kx, ky;
 };
 struct Gate {
-  double s = 0, x = 0, y = 0, r_min = 2.2, r_max = 6.2;
-  bool seeded = false;
+  double s = 0, x = 0, y = 0, radius = v2_gate_radius, r_min = 2.2, r_max = 6.2, phase_deg = 0;
+  bool seeded = false, mini = false, has_phase = false;
 };
 struct RailKey {
   double f, a;
@@ -71,13 +74,19 @@ struct Rail {
     return keys.back().a;
   }
 };
+struct Zone {
+  string id, kind;
+  double s0 = 0, s1 = 0, param = 0;
+};
 struct Track {
-  string id, name, world, digest, geometry;
+  string id, name, world, tag, digest, geometry;
   int version, bands;
   double length, radius, depth, pulse, frequency, offset;
   vector<Node> nodes;
   vector<Gate> gates;
   vector<Rail> rails;
+  vector<Zone> zones;
+  vector<double> capsule_marks;
   vector<std::array<double, 2>> grid;
   vector<double> planes;
   vector<string> modes;
@@ -87,6 +96,13 @@ struct Track {
     return d > length * .5 || d < -length * .5 ? std::remainder(d, length) : d;
   }
   const Node &at(double s) const { return nodes[size_t(wrap(s) * nodes.size() / length) % nodes.size()]; }
+  const Zone *zoneAt(double s) const {
+    double w = wrap(s);
+    for (const auto &z : zones)
+      if (w >= z.s0 && w <= z.s1)
+        return &z;
+    return nullptr;
+  }
   Gate next(double s) const {
     double w = wrap(s);
     for (auto g : gates)
@@ -101,6 +117,11 @@ struct Config {
   int hero = 0, laps = 3, seed = 0, rotation = 0, interval = 6, rules = 1;
   bool assist = true, contest = false;
   std::array<int, 8> strategy{};
+  bool legacySanctum = false;
+  bool legacyRift = false;
+  bool legacyCores = false;
+  bool legacySky = false, legacyGlide = false, legacyDrift = false;
+  bool legacyZones = false; // Set only by the replay reader for zones1 recordings.
 };
 struct PilotAction {
   double x = 0, y = 0;
@@ -160,7 +181,41 @@ struct Seeker {
   double s = 0, x = 0, y = 0, ax = 0, ay = 0;
   vector<TrailPoint> path;
 };
+struct RiftRun {
+  int charge = 0, recoil = 0, flight = 0;
+  bool spent = false;
+};
+struct StarRun {
+  int streak = 0, flow = 0, dock = 0;
+};
+struct AbyssRun {
+  int beat = 0, age = 0, rides = 0, assist = 0, eddy = 0, recovery = 0;
+};
+struct DriftRun {
+  int ticks = 0, gap = 0, direction = 0, jet = 0, level = 0, link = 0;
+  double yaw = 0;
+};
+struct DragonRun {
+  int winds = 0, lift = 0;
+  double trail = 0;
+  bool flow = false;
+};
+struct CloudRun {
+  bool riding = false, airborne = false;
+  int splash = 0;
+};
 struct State {
+  std::array<DriftRun,8> drift{};
+  std::array<int,8> driftNeutral{}, driftChain{};
+  std::array<DragonRun,8> dragon{};
+  std::array<CloudRun,8> clouds{};
+  std::array<AbyssRun,8> abyss{};
+  std::array<int,8> resonance{}, jet{}, skyPull{};
+  std::array<int,8> starEnergy{};
+  std::array<int,8> swimRun{}, bubbleTicks{};
+  std::array<StarRun,8> stars{};
+  std::array<RiftRun,8> rift{};
+  std::array<int,8> windowRun{}, bestWindowRun{};
   vector<Inventory> inventory;
   vector<Seeker> seekers;
   vector<Mine> mines;

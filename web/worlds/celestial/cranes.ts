@@ -2,7 +2,7 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { SkyUniforms } from './sky'
 
-export function cranes(u:SkyUniforms) {
+export function craneGeometry() {
   const parts:T.BufferGeometry[]=[]
   function part(g:T.BufferGeometry,c:number){
     g.deleteAttribute('normal')
@@ -44,7 +44,11 @@ export function cranes(u:SkyUniforms) {
   }
   const geo=mergeGeometries(parts)
   parts.forEach(p=>p.dispose())
-  const mesh=new T.InstancedMesh(geo,new T.ShaderMaterial({
+  return geo
+}
+
+export function cranes(u:SkyUniforms) {
+  const mesh=new T.InstancedMesh(craneGeometry(),new T.ShaderMaterial({
     vertexColors:true,uniforms:u,
     vertexShader:`
       varying vec3 hue;

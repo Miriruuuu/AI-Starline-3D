@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { appStore, formatLapTime, getBestLap, parseReplayFile } from '../state/appStore'
 import { pilotSeries, allPilots, findPilot } from '../state/pilotCatalog'
 import { CRAFT_LIST, getCraftSpec } from '../../render/crafts/registry'
-import { getWorldSpec } from '../../worlds/registry'
+import { WORLD_SPECS, getWorldSpec, type WorldId } from '../../worlds/registry'
 import {
   rotatePilotPreview,
   zoomPilotPreview,
@@ -19,6 +19,7 @@ const emit = defineEmits<{
   (e: 'select-pilot', modelId: string): void
   (e: 'select-craft', craftId: string): void
   (e: 'select-track', trackId: string): void
+  (e: 'select-world', worldId: WorldId): void
   (e: 'launch'): void
 }>()
 
@@ -77,15 +78,6 @@ function trackBest(trackId: string): string {
 function setAssist(v: boolean) {
   appStore.assist = v
   localStorage.assist = String(v)
-}
-
-function setRules(v: 1 | 2) {
-  appStore.rules = v
-  localStorage.setItem('starline.rules', String(v))
-  if (appStore.ghost) {
-    const parsed = parseReplayFile(appStore.ghost)
-    if (parsed.rules !== v) appStore.ghost = ''
-  }
 }
 
 // Strict isolation between drag-to-rotate and click-to-collapse on the right 3D stage
@@ -265,7 +257,17 @@ onBeforeUnmount(() => {
               @click="emit('select-track', t.id)"
             >
               <div class="track-card-top">
-                <span class="track-card-name">{{ t.name }}</span>
+                <span class="track-card-title">
+                  <span
+                    class="track-world-dot"
+                    :style="{
+                      background: getWorldSpec(t.world).accent,
+                      boxShadow: `0 0 8px ${getWorldSpec(t.world).accent}`,
+                    }"
+                  />
+                  <span class="track-card-name">{{ t.name }}</span>
+                  <span v-if="t.tag" class="track-card-tag">{{ t.tag }}</span>
+                </span>
                 <span class="track-card-len">{{ (t.length / 1000).toFixed(2) }} km</span>
               </div>
               <div class="track-card-meta">
@@ -280,10 +282,36 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- 3. Craft (Dedicated Row) -->
+      <!-- 3. World Scene Selection (Auto-synced on track switch, freely overridable) -->
       <div class="setup-section">
         <div class="section-label">
-          <span>03 · CRAFT 推进载具 · {{ CRAFT_LIST.length }}</span>
+          <span>03 · WORLD 世界场景 · {{ WORLD_SPECS.length }}</span>
+          <span>{{ worldSpec.shortEn }} · {{ worldSpec.name }}</span>
+        </div>
+        <div class="world-setup-grid" role="radiogroup" aria-label="World Scene Selection">
+          <button
+            v-for="w in WORLD_SPECS"
+            :key="w.id"
+            type="button"
+            class="world-option"
+            :class="{ sel: appStore.worldId === w.id }"
+            :style="{ '--world-accent': w.accent }"
+            :data-world="w.id"
+            role="radio"
+            :aria-checked="appStore.worldId === w.id"
+            @click="emit('select-world', w.id)"
+          >
+            <span class="world-option-dot" :style="{ background: w.accent, boxShadow: `0 0 8px ${w.accent}` }" />
+            <span class="world-option-en">{{ w.shortEn }}</span>
+            <span class="world-option-cn">{{ w.name }}</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 4. Craft (Dedicated Row) -->
+      <div class="setup-section">
+        <div class="section-label">
+          <span>04 · CRAFT 推进载具 · {{ CRAFT_LIST.length }}</span>
           <span class="craft-tagline">{{ currentCraft.tagline }}</span>
         </div>
         <div class="craft-grid" role="radiogroup" aria-label="Craft Selection">
@@ -308,37 +336,13 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- 4. Match Rules (Dedicated Row) -->
+      <!-- 5. Match Rules (Dedicated Row) -->
       <div class="setup-section">
         <div class="section-label">
-          <span>04 · RULES 赛制参数</span>
-          <span>v{{ appStore.rules }} · {{ appStore.laps }} 圈</span>
+          <span>05 · RULES 赛制参数</span>
+          <span>{{ appStore.laps }} 圈</span>
         </div>
         <div class="rules-stack">
-          <div class="rule-row">
-            <span class="rule-label">规则版本</span>
-            <div class="seg-group">
-              <button
-                type="button"
-                class="seg"
-                :class="{ sel: appStore.rules === 2 }"
-                data-rules="2"
-                @click="setRules(2)"
-              >
-                v2 爆发竞速
-              </button>
-              <button
-                type="button"
-                class="seg"
-                :class="{ sel: appStore.rules === 1 }"
-                data-rules="1"
-                @click="setRules(1)"
-              >
-                v1 原版基线
-              </button>
-            </div>
-          </div>
-
           <div class="rule-row">
             <span class="rule-label">比赛圈数</span>
             <div class="seg-group">

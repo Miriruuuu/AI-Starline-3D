@@ -42,9 +42,10 @@ try {
   if (task !== 'replay') {
     await page.goto(url + '/')
     await page.waitForSelector('#start:enabled')
+    const { tracks } = await (await page.request.get(url + '/api/list')).json()
     for (const id of list) {
       const ix = worlds.indexOf(id)
-      const track = ['arc', 'wave', 'chord'][ix % 3],
+      const track = (tracks.find((t) => t.world === id) || tracks[0]).id,
         mode = ['battle', 'classic', 'solo'][ix % 3]
       await click('.world-chip[data-world="' + id + '"]')
       await click('.mode-blade[data-mode="' + mode + '"]')
@@ -53,7 +54,7 @@ try {
       await click('[data-craft="zero"]')
       await click('[data-track="' + track + '"]')
       await wait(200)
-      await click('button[data-rules="2"]')
+      await click('.world-option[data-world="' + id + '"]')
       await click('#launch')
       await page.mouse.move(800, 450)
       await page.waitForFunction(() => document.querySelector('#notice').innerText.includes('操控'))

@@ -1,4 +1,5 @@
-import {reduced} from './render/arsenal'
+import { isRiftTrack, celestialEnd } from './game'
+import { reduced, warpEcho } from './render/arsenal'
 import { createSeekerStage } from './render/seeker'
 import { ParticleStage } from './render/crafts/particles'
 import { createCircuit } from './render/circuit/index'
@@ -9,7 +10,7 @@ import * as T from 'three'
 import { getWorldSpec } from './worlds/registry'
 import { createSkin, disposeSkin } from './models/s8/s7_skins.js'
 import { createCraft, applyPilotPose, craftForPilot } from './render/crafts/registry'
-import { squeeze, R, frame, pos, wrap, length, TAU, colors, names, clamp, track as trackData } from './game'
+import { zoneOf, squeeze, R, frame, pos, wrap, length, TAU, colors, names, clamp, track as trackData } from './game'
 const scene = new T.Scene(),
   cam = new T.PerspectiveCamera(66, 1, 0.09, 5600)
 const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
@@ -37,6 +38,7 @@ keyLight.position.set(4, 8, 6)
 scene.add(hemiLight, keyLight)
 const track = new T.Group()
 scene.add(track)
+const echo = warpEcho(track)
 const seekerStage = createSeekerStage(track)
 const basic = (color, opacity = 1) =>
   new T.MeshBasicMaterial({
@@ -349,6 +351,14 @@ export function draw(g, dt, time, menu, setupOpen = false, countdown = 0) {
   world.update({ time, delta: dt, celebration })
   const me = g.players[g.focus || 0],
     h = frame(me.s)
+  // Let the clock's lanterns take over as the canopy shuts out daylight.
+  const zone = zoneOf('center-axle')
+  const local = wrap(me.s)
+  const interior = !menu && zone?.id === 'sanctum-v1' && !zone.legacySanctum
+    ? T.MathUtils.smoothstep(local, zone.s1-200, zone.s1-179) * (1-T.MathUtils.smoothstep(local, zone.s1-15, zone.s1+6))
+    : 0
+  hemiLight.intensity = worldSpec.lighting.hemiIntensity * (1-.52*interior)
+  keyLight.intensity = worldSpec.lighting.keyIntensity * (1-.68*interior)
   track.visible = !menu
   if (!menu) fight(g, me)
   if (!menu) seekerStage.update(g, me, orbit.enabled)
@@ -395,12 +405,27 @@ export function draw(g, dt, time, menu, setupOpen = false, countdown = 0) {
     const kickAge = clock - burstKickAt
     const fovKick =
       kickAge >= 0 && kickAge < 0.28 ? burstKickPower * (1 - kickAge / 0.28) * (1 - kickAge / 0.28) : 0
-    const warp=g.inventory?.[me.i]?.warp||0
-    const lift=warp && !reduced.matches? 6*Math.min(1,(180-warp)/18,warp/24):0
-    cam.fov = clamp(64 + me.v * 0.126 + fovKick+lift, 64, 90)
-    const back = frame(me.s - 8.4),
+    const warp = g.inventory?.[me.i]?.warp || 0
+    const lift = warp && !reduced.matches ? 6 * Math.min(1, (180 - warp) / 18, warp / 24) : 0
+    const rift = isRiftTrack() && zoneOf('open-sky')
+    const along = rift ? wrap(me.s) - rift.s0 : 0
+    const remaining = rift ? rift.s1 - wrap(me.s) : 0
+    const open = T.MathUtils.smoothstep(along, 0, 56) * T.MathUtils.smoothstep(remaining, 60, 152)
+    const reveal = reduced.matches ? 0 : open
+    const trail = 8.4 + reveal * 2.2
+    // Use the clearance behind the pilot, including the 55 m re-entry funnel.
+    const space = along > trail && remaining > 0 ? rift.param * T.MathUtils.smoothstep(remaining + trail, 0, 55) : 0
+    const sling = g.rift?.[me.i]?.flight || 0
+    const kick = reduced.matches ? 0 : 7 * Math.min(1, ((g.aurora?.[me.i]?.duration ?? 144) - sling) / 15, sling / 48)
+    const stroke = g.tide && wrap(me.s) >= 1100 && wrap(me.s) < (g.poseidon ? 2900 : g.abyss ? 2650 : 1900) && !reduced.matches ? 4 * T.MathUtils.smoothstep(me.v, 64, 130) : 0
+    const flight = g.skyPull && !reduced.matches ? T.MathUtils.smoothstep(wrap(me.s),625,700)*(1-T.MathUtils.smoothstep(wrap(me.s),1450,1540)) : 0
+    const jet = g.poseidon?.[me.i]?.jet || g.drift?.[me.i]?.jet || 0
+    const sunlight = g.dragon && !reduced.matches ? 5*T.MathUtils.smoothstep(wrap(me.s),2170,2200)*(1-T.MathUtils.smoothstep(wrap(me.s),2280,2350)):0
+    const surge = reduced.matches ? 0 : 6*T.MathUtils.smoothstep(jet,0,40)
+    cam.fov = clamp(64 + sunlight + flight * 4 + surge + stroke + kick + 4 * reveal + me.v * 0.126 + fovKick + lift, 64, 90)
+    const back = frame(me.s - trail),
       look = frame(me.s + 13)
-    const targetCamRoll = me.rail_attached ? Math.atan2(me.y, me.x) + Math.PI * 0.5 : 0
+    const targetCamRoll = me.rail_attached ? Math.atan2(me.y, me.x) + Math.PI * 0.5 : reduced.matches ? 0 : -(g.drift?.[me.i]?.yaw || 0)*.13
     const dCam = ((((targetCamRoll - camRailRoll + Math.PI) % TAU) + TAU) % TAU) - Math.PI
     camRailRoll += dCam * (g.paused && !dt ? 1 : Math.min(1, dt * (me.rail_attached ? 12 : 8.5)))
     const cr = Math.cos(camRailRoll),
@@ -408,9 +433,18 @@ export function draw(g, dt, time, menu, setupOpen = false, countdown = 0) {
     cam.up.copy(h.u).multiplyScalar(cr).addScaledVector(h.r, -sr)
     const x = me.x * 0.89 - sr * 1.85,
       y = me.y * 0.98 + cr * 1.85,
-      k = Math.min(1, (R - 1.1 - (g.combat ? squeeze(me.s - 8.4, g.time) : 0)) / Math.hypot(x, y))
+      k = Math.min(1, (R - 1.1 + space - (!space && g.combat ? squeeze(me.s - trail, g.time) : 0)) / Math.hypot(x, y))
     cam.position.copy(pos(back, x * k, y * k))
     const target = pos(look, me.x * 0.8 - sr * 3.35, me.y * 0.95 + cr * 3.35)
+    if (flight) {
+      const air = g.clouds?.[me.i]?.airborne ? T.MathUtils.smoothstep(me.y,-2,2) * (1-T.MathUtils.smoothstep(me.vy,4,19)) : 0
+      target.addScaledVector(h.u,-flight*(2.45+air*3.6))
+    }
+    if (g.poseidon && !reduced.matches) {
+      const s = wrap(me.s)
+      const approach = T.MathUtils.smoothstep(s,2670,2770)*(1-T.MathUtils.smoothstep(s,2820,2900))
+      target.addScaledVector(h.u,-1.9*approach)
+    }
     // All eight silhouettes are visible at lights-on. Settle into the original
     // chase camera before the start, without changing the pilot's mouse mapping.
     if (countdown > 0.42) {
@@ -423,6 +457,15 @@ export function draw(g, dt, time, menu, setupOpen = false, countdown = 0) {
   }
   cam.updateProjectionMatrix()
   cam.updateMatrixWorld()
+  if (worldSpec.id === 'celestial') {
+    world.layers.clouds.position.y = celestialEnd() ? -14 : 0
+    // Let the distant dragon dip behind the cloud deck during its close pass.
+    if (g.dragon) {
+      const s = wrap(me.s)
+      const hide = T.MathUtils.smoothstep(s, 1430, 1650) * (1 - T.MathUtils.smoothstep(s, 2310, 2520))
+      world.layers.dragon.position.y -= 112 * hide
+    }
+  }
   if (worldSpec.followSky && world.layers.sky) {
     world.root.updateMatrixWorld(true)
     world.layers.sky.position.copy(cam.position)
@@ -452,7 +495,7 @@ export function draw(g, dt, time, menu, setupOpen = false, countdown = 0) {
       speed: preview ? 73 : p.v || 0,
       vx: preview ? 6 * Math.sin(time * 1.7) : p.vx || 0,
       vy: preview ? 2 * Math.cos(time * 1.3) : p.vy || 0,
-      boost: preview || !!p.boost || !!g.inventory?.[p.i]?.warp,
+      boost: preview || !!g.drift?.[p.i]?.jet || !!g.dragon?.[p.i]?.lift || !!g.dragon?.[p.i]?.flow || (g.dragon && wrap(p.s)>=2200 && wrap(p.s)<2350) || g.skyPull?.[p.i] > 0 || !!g.poseidon?.[p.i]?.jet || !!g.stars?.[p.i]?.dock || !!g.stars?.[p.i]?.flow || !!g.rift?.[p.i]?.flight || !!p.boost || !!g.inventory?.[p.i]?.warp,
       charge: +p.charge || 0,
       brake: !!p.brake,
       flash: !!p.flash,
@@ -492,6 +535,21 @@ export function draw(g, dt, time, menu, setupOpen = false, countdown = 0) {
       const dRoll = ((((targetWallRoll - curRoll + Math.PI) % TAU) + TAU) % TAU) - Math.PI
       m.railRoll = curRoll + dRoll * (g.paused && !dt ? 1 : Math.min(1, dt * 16))
       if (Math.abs(m.railRoll) > 1e-4) root.rotateZ(m.railRoll)
+      const swim = g.tide && wrap(p.s) >= 1100 && wrap(p.s) < (g.poseidon ? 2900 : g.abyss ? 2650 : 1900)
+      if (g.skyPull && wrap(p.s)>650 && wrap(p.s)<1050)
+        root.rotateX(-.18*T.MathUtils.smoothstep(p.v,85,135)*(1-T.MathUtils.smoothstep(wrap(p.s),940,1050)))
+      if (swim) root.rotateX(-.13 * T.MathUtils.smoothstep(p.v, 60, 130))
+      const yaw = g.drift?.[p.i]?.yaw
+      if (yaw) {
+        root.rotateY(-yaw)
+        root.rotateZ(-yaw*.72)
+      }
+      const riding = g.clouds?.[p.i]
+      if (riding?.riding || riding?.airborne) {
+        root.rotateZ(-p.vx * .013)
+        // Limit the pitch change on touchdown while preserving the normal flight pose.
+        root.rotateX((clamp(p.vy,-12,14)-p.vy)*.013)
+      }
       if (craft.spec.uprightRace) {
         root.rotateZ(-p.vx * 0.024)
         root.rotateY(-p.vx * 0.014)
@@ -524,9 +582,11 @@ export function draw(g, dt, time, menu, setupOpen = false, countdown = 0) {
     craft.group.updateWorldMatrix(true, true)
     const distance = cam.position.distanceTo(root.position)
     skin?.illuminate(craft, distance)
+    if (!preview && g.tide && wrap(p.s) >= 1100 && wrap(p.s) < (g.poseidon ? 2900 : g.abyss ? 2650 : 1900)) continue
     particles.place(craft, craftCtx, preview ? stageFrame : f, distance)
     ribbons.place(craft, craftCtx, preview ? time * 6 : p.s, distance, preview ? stageFrame.t : undefined)
   }
+  echo(!menu && !orbit.enabled && g.inventory?.[me.i]?.warp ? flyers[me.id].root : null, me)
   particles.end()
   ribbons.end()
   phantom.visible = !!g.ghost && !menu

@@ -9,6 +9,13 @@ export const LAPS = new URLSearchParams(location.search).has('practice') ? 1 : 3
 
 export const catalog = await (await fetch('/api/list')).json()
 
+export const defaultTrack = catalog.tracks[0].id
+export const allTracks = [...catalog.tracks, ...(catalog.archived || [])]
+export function publishedTrack(id, world) {
+  const match = allTracks.find((t) => t.id === id)
+  return catalog.tracks.find((t) => t.id === id)?.id ??
+    catalog.tracks.find((t) => t.world === (match?.world || world))?.id ?? defaultTrack
+}
 const trackCache = new Map()
 function hydrateTrack(raw) {
   for (const n of raw.nodes) {
@@ -20,19 +27,22 @@ function hydrateTrack(raw) {
 }
 
 export async function fetchTrackData(id) {
-  const safeId = catalog.tracks.some((t) => t.id === id) ? id : 'arc'
+  const safeId = allTracks.some((t) => t.id === id) ? id : defaultTrack
   if (trackCache.has(safeId)) return trackCache.get(safeId)
   const data = hydrateTrack(await (await fetch('/api/track/' + safeId)).json())
   trackCache.set(safeId, data)
   return data
 }
 
-const initialId = new URLSearchParams(location.search).get('track') || 'arc'
+const params = new URLSearchParams(location.search)
+const requested = params.get('track')
+const initialId = params.has('replay') && requested ? requested : publishedTrack(requested, params.get('world'))
 export let track = await fetchTrackData(initialId)
 export let nodes = track.nodes
 export let length = track.length
 export let gates = track.gates
 export let rails = track.rails || []
+export let zones = track.zones || []
 export let R = track.radius
 export let N = track.samples
 export let spacing = length / track.bands
@@ -45,6 +55,7 @@ export async function setActiveTrack(id) {
   length = track.length
   gates = track.gates
   rails = track.rails || []
+  zones = track.zones || []
   R = track.radius
   N = track.samples
   spacing = length / track.bands
@@ -52,9 +63,44 @@ export async function setActiveTrack(id) {
   return track
 }
 
-export function applyMatchLayout(nextGates, nextRails) {
+export function applyMatchLayout(nextGates, nextRails, nextZones) {
   if (Array.isArray(nextGates) && nextGates.length) gates = nextGates
   if (Array.isArray(nextRails)) rails = nextRails
+  if (Array.isArray(nextZones)) zones = nextZones
+}
+
+export function isRiftTrack() {
+  return track.id === 'horizon-rift' || track.id === 'horizon-aurora'
+}
+
+export function openSkyRange() {
+  const z = zones.find((item) => item.kind === 'open-sky')
+  return z ? [z.s0, z.s1] : [-1, -1]
+}
+
+export function isOpenSky(s) {
+  const [s0, s1] = openSkyRange()
+  if (s1 <= s0) return false
+  const w = wrap(s)
+  return w >= s0 && w <= s1
+}
+
+export function zoneOf(kind) {
+  return zones.find((item) => item.kind === kind) || null
+}
+
+export function frostEnd() {
+  return zoneOf('ice-barrier')?.s1 || 0
+}
+
+export function celestialEnd(){
+  return track.id === 'celestial-dragon' ? 2350 : track.id === 'celestial-stairway' ? 1500 : 0
+}
+
+export function isNoSqueezeZone(s) {
+  if (!zones.length) return false
+  const w = wrap(s)
+  return zones.some((z) => (z.kind === 'open-sky' || z.kind === 'center-axle' || z.kind === 'ice-barrier' || z.id === 'dragon-v1' || z.id === 'stairway-v1' || z.id === 'tide-v1') && w >= z.s0 && w <= z.s1)
 }
 
 export const clamp = (x, a, b) => max(a, min(b, x))
@@ -89,6 +135,7 @@ export function nextGate(s) {
 // A flat throat with smooth shoulders between every other pair of gold gates.
 // The renderer samples this same function for each longitudinal mesh slice.
 export function squeeze(s, time) {
+  if ((frostEnd() || track.id === 'clockwork-sanctum' || celestialEnd() || track.id === 'atlantis-tide' || track.id === 'atlantis-abyss' || track.id === 'atlantis-poseidon') && isNoSqueezeZone(s)) return 0
   const band = Math.round((s - throat) / spacing)
   const d = abs(s - throat - band * spacing)
   const f = clamp((39 - d) / 25, 0, 1)

@@ -15,6 +15,8 @@
 
 网页打开录像先验证，随后从第 0 步暂停。单步为 1/120 秒。拖动会暂停，恢复之前最近关键帧并推进至目标，清尾迹，补最近一秒有效事件。粒子角度随机，不承诺像素一致。自由观察使用轨道相机。单人幽灵只读取相同赛道的单人计时录像，第一圈按静止发车，之后用最快飞行圈；仅剩第一圈时后两圈不显示。取样按圈内时间与 120 Hz 轨迹对齐，不参与比赛、计时或判罚。
 
-## M3b P1.1 战斗录像
+## M3b 三道具战斗录像
 
-v2 Battle 沿用格式 2，engine 改为 starline-2.0-seeker11- 加编译器版本。旧版 v2 Battle 请在原构建中打开。v1 和 v2 非战斗模式保留原标识。关键帧保存 inventory、seekers、短尾迹和 prev_fire，胶囊布局由赛道和规则版本重建。launch 的 seq 为星导 ID，commit、blast、direct、impact、seeker_wall、lost 的 value 引用该 ID，i 和 other 分别为发射者及目标。blast 与 seeker_wall 为爆点，direct 和 impact 每位受击者各一条，other 指受击者。pickup 的 value 为胶囊编号，整除 3 得到组号。
+v2 Battle 沿用格式 2，engine 改为 starline-2.0-arsenal-zones2- 加编译器版本。支持 arsenal-zones1 断管旧判定，更早的星导录像请用原构建播放。关键帧保存 inventory（含 warp）、mines、seekers、短尾迹和 prev_fire，胶囊布局由赛道和规则版本重建。launch 的 seq 为星导 ID，commit、blast、direct、impact、seeker_wall、lost 的 value 引用该 ID，i 和 other 分别为发射者及目标。blast 与 seeker_wall 为爆点，direct 和 impact 每位受击者各一条，other 指受击者。pickup 的 value 为胶囊编号，整除 3 得到组号。
+
+warp_in、warp_out、warp_wall 表示跃迁开始、自然结束、撞壁退出。mine_drop 记录施放，mine_blast 和 mine_hit 的 value 均引用同一颗水雷 ID。每颗雷可独立起爆，已触发的雷从快照移除。

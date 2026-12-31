@@ -52,6 +52,7 @@ watchEffect(() => {
         @select-pilot="props.handlers.selectPilot"
         @select-craft="props.handlers.selectCraft"
         @select-track="props.handlers.selectTrack"
+        @select-world="props.handlers.selectWorld"
         @launch="props.handlers.launch"
       />
     </Transition>

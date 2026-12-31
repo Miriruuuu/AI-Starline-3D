@@ -1,12 +1,14 @@
 #include "starline/replay.hpp"
+#include "starline/gravity.hpp"
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 namespace star {
 static const string engine_v1 = "starline-1.0-" __clang_version__;
-static const string engine_v2 = "starline-2.0-m3a-" __clang_version__;
+static const string engine_v2 = "starline-2.0-zones1-" __clang_version__;
 static string engineFor(const Config &cfg) {
-  if (cfg.rules == 2 && cfg.mode == "battle") return "starline-2.0-arsenal1-" __clang_version__;
+  if (cfg.rules == 2 && cfg.mode == "battle" && cfg.legacyZones) return "starline-2.0-arsenal-zones1-" __clang_version__;
+  if (cfg.rules == 2 && cfg.mode == "battle") return "starline-2.0-arsenal-zones2-" __clang_version__;
   return cfg.rules >= 2 ? engine_v2 : engine_v1;
 }
 static void ensure(bool b, string why) {
@@ -14,9 +16,44 @@ static void ensure(bool b, string why) {
     throw std::runtime_error("Replay: " + why);
 }
 J snapshot(const Race &r) {
-  J j = {{"tick", r.tick},      {"time", r.time()},   {"players", r.players}, {"shots", r.shots},
-          {"order", r.rank()},   {"combat", r.combat}, {"assist", r.cfg.assist},
-          {"rules", r.cfg.rules}};
+  J j = {{"tick", r.tick},    {"time", r.time()},   {"players", r.players},   {"shots", r.shots},
+         {"order", r.rank()}, {"combat", r.combat}, {"assist", r.cfg.assist}, {"rules", r.cfg.rules}};
+  if ((r.tr.id == "horizon-rift" || r.tr.id == "horizon-aurora") && r.cfg.rules >= 2 && !r.cfg.legacyRift)
+    j["rift"] = r.rift;
+  if ((r.tr.id == "horizon-rift" || r.tr.id == "horizon-aurora") && r.cfg.rules >= 2 && !r.cfg.legacyCores)
+    j["stars"] = r.stars;
+  if (r.tr.id == "frostheim-waltz" && r.cfg.rules >= 2) {
+    j["drift"] = r.drift;
+    j["driftChain"] = r.driftChain;
+  }
+  if (r.tr.id == "frostheim-drift" && r.cfg.rules >= 2) j["drift"] = r.drift;
+  if ((r.tr.id == "celestial-stairway" || r.tr.id == "celestial-dragon") && r.cfg.rules >= 2) {
+    j["skyPull"] = r.skyPull;
+    if (r.tr.id == "celestial-dragon") j["dragon"] = r.dragon;
+    if (!r.cfg.legacyGlide) j["clouds"] = r.clouds;
+  }
+  const bool temple = r.tr.id == "atlantis-poseidon";
+  if (temple && r.cfg.rules >= 2)
+    for (auto &p : r.players)
+      j["poseidon"].push_back({{"power", r.resonance[p.i]}, {"jet", r.jet[p.i]}});
+  if ((temple || r.tr.id == "atlantis-abyss") && r.cfg.rules >= 2)
+    for (auto &p : r.players) {
+      const auto &a = r.abyss[p.i];
+      j["abyss"].push_back(a);
+    }
+  if ((r.tr.id == "atlantis-tide" || temple || r.tr.id == "atlantis-abyss") && r.cfg.rules >= 2) {
+    for (auto &p : r.players)
+      j["tide"].push_back({{"run", r.swimRun[p.i]}, {"bubble", r.bubbleTicks[p.i]}});
+  }
+  if (r.tr.id == "horizon-aurora" && r.cfg.rules >= 2) {
+    for (auto &p : r.players) {
+      int energy = r.starEnergy[p.i];
+      j["aurora"].push_back({{"energy", energy},
+                             {"tier", gravity::tier(energy)},
+                             {"duration", gravity::duration(energy)},
+                             {"top", gravity::ceiling(energy)}});
+    }
+  }
   if (!r.inventory.empty()) {
     j["totalLaps"] = r.cfg.laps;
     j["inventory"] = r.inventory;
@@ -85,6 +122,13 @@ Tape::Tape(string path) {
   auto j = J::from_msgpack(raw);
   int r = j.at("rules").get<int>();
   j.at("cfg").get_to(cfg);
+  if (j.at("track") == "clockwork-sanctum" && !j.at("cfg").contains("legacySanctum")) cfg.legacySanctum = true;
+  if (j.at("track") == "horizon-rift" && !j.at("cfg").contains("legacyRift")) cfg.legacyRift = true;
+  if (j.at("track") == "horizon-rift" && !j.at("cfg").contains("legacyCores")) cfg.legacyCores = true;
+  if (j.at("track") == "celestial-stairway" && !j.at("cfg").contains("legacySky")) cfg.legacySky = true;
+  if (j.at("track") == "celestial-stairway" && !j.at("cfg").contains("legacyGlide")) cfg.legacyGlide = true;
+  if (j.at("track") == "frostheim-drift" && !j.at("cfg").contains("legacyDrift")) cfg.legacyDrift = true;
+  cfg.legacyZones = j.at("engine") == "starline-2.0-arsenal-zones1-" __clang_version__;
   ensure((r == 1 || r == 2) && j.at("format") == (r >= 2 ? 2 : 1) && j.at("engine") == engineFor(cfg),
          "incompatible version (use the matching STARLINE build)");
   ensure(cfg.rules == r, "incompatible rules");

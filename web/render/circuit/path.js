@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { N, R, length, nodes, squeeze, wrap } from '../../game'
+import { N, R, length, nodes, squeeze, wrap, isNoSqueezeZone, openSkyRange } from '../../game'
 
 // All moving parts read the same cross sections as the field. The only upload per
 // racing frame is one float per track sample in Battle, never a second squeeze model.
@@ -16,6 +16,8 @@ export function trackAtlas() {
   const values = new Float32Array(N + 1)
   const shrink = new T.DataTexture(values, N + 1, 1, T.RedFormat, T.FloatType)
   shrink.needsUpdate = true
+  const openRange = openSkyRange()
+  const openSky = { value: new T.Vector2(openRange[0], openRange[1]) }
   let last = -1
   return {
     uniforms: {
@@ -23,13 +25,21 @@ export function trackAtlas() {
       radius: { value: R },
       pathAtlas: { value: frames },
       wallAtlas: { value: shrink },
+      openSky,
     },
     update(game) {
-      const time = game.combat ? game.time : -1
+      const [s0, s1] = openSkyRange()
+      openSky.value.set(s0, s1)
+      const active = game.combat || (game.rules ?? 1) >= 2
+      const time = active ? game.time : -1
       if (time === last) return
       last = time
       if (time < 0) values.fill(0)
-      else for (let i = 0; i <= N; i++) values[i] = squeeze((length * i) / N, time)
+      else
+        for (let i = 0; i <= N; i++) {
+          const s = (length * i) / N
+          values[i] = isNoSqueezeZone(s) ? 0 : squeeze(s, time)
+        }
       shrink.needsUpdate = true
     },
     dispose() {

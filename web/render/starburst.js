@@ -10,7 +10,7 @@ export function starbursts(parent) {
       depthWrite: false,
       side: T.DoubleSide,
       forceSinglePass: true,
-      uniforms: { mine:{value:0},age: { value: 0 }, seed: { value: 0 } },
+      uniforms: { mine: { value: 0 }, age: { value: 0 }, seed: { value: 0 } },
       vertexShader: `
         varying vec3 local,eye;
         uniform float age;
@@ -65,13 +65,13 @@ export function starbursts(parent) {
       used = 0
       for (const m of pool) m.visible = false
     },
-    show(center, age, id,mine=false) {
+    show(center, age, id, mine = false) {
       if (used >= pool.length || age > 0.52) return
       const mesh = pool[used++]
       mesh.visible = true
       mesh.position.copy(center)
-      mesh.scale.setScalar(mine?2/3:1)
-      mesh.material.uniforms.mine.value=+mine
+      mesh.scale.setScalar(mine ? 2 / 3 : 1)
+      mesh.material.uniforms.mine.value = +mine
       mesh.material.uniforms.age.value = age
       mesh.material.uniforms.seed.value = (id % 89) * 0.47
     },

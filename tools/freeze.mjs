@@ -14,7 +14,7 @@ save(
     ]),
   ),
 )
-save('assets/tracks/arc.frames', { length, nodes })
+save('assets/tracks/archive/arc.frames', { length, nodes })
 for (const id of ['arc', 'wave']) {
   const points = Array.from({ length: 96 }, (_, i) => {
     const a = (TAU * i) / 96,
@@ -47,7 +47,7 @@ for (const id of ['arc', 'wave']) {
     gates: gates.map(({ x, y, s }) => [s / length, x, y]),
     points,
   }
-  fs.writeFileSync('assets/tracks/' + id + '.json', JSON.stringify(track, null, 2))
+  fs.writeFileSync('assets/tracks/archive/' + id + '.json', JSON.stringify(track, null, 2))
 }
 let rows = []
 for (let i = 0; i < 6; i++) {

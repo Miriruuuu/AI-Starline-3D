@@ -1,5 +1,6 @@
+import { isRiftTrack } from '../../game'
 import * as T from 'three'
-import { R, TAU, track, length, wrap, frame, nodes, N, colors, spacing, throat } from '../../game'
+import { celestialEnd, isOpenSky, R, TAU, track, length, wrap, frame, nodes, N, colors, spacing, throat } from '../../game'
 import { align, Foundry, metal } from './foundry'
 import { quads } from './flow'
 
@@ -354,7 +355,12 @@ function markers(uniforms, spec) {
   for (const turn of turns)
     for (const step of [46, 22, 0]) {
       const s = wrap(turn.s - step)
-      if (distance(s, 0) < 25 || track.planes.some((p) => distance(s, p * length) < 7)) continue
+      if (
+        (s>350 && s<celestialEnd()) || (isRiftTrack() && isOpenSky(s)) ||
+        distance(s, 0) < 25 ||
+        track.planes.some((p) => distance(s, p * length) < 7)
+      )
+        continue
       const matrix = align(s).multiply(new T.Matrix4().makeRotationZ(turn.angle))
       const besideIris = Math.abs(s - throat - Math.round((s - throat) / spacing) * spacing) < 18
       points.push({ s, matrix, besideIris })
@@ -438,7 +444,10 @@ function startBays(uniforms) {
 }
 
 export function raceWorks(uniforms, spec) {
-  const sectors = track.planes.slice(0, -1).map((f) => f * length)
+  const sectors = track.planes
+    .slice(0, -1)
+    .map((f) => f * length)
+    .filter((s) => celestialEnd() ? s<350 || s>celestialEnd() : !isRiftTrack() || !isOpenSky(s))
   const banner = marquees(spec, sectors)
   const grid = startBays(uniforms)
   const turns = markers(uniforms, spec)

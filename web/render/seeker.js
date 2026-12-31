@@ -1,4 +1,4 @@
-import {arsenal,itemColors} from './arsenal'
+import { arsenal, itemColors } from './arsenal'
 import { starbursts } from './starburst'
 import * as T from 'three'
 import { frame, pos, TAU, wrap, length, clamp } from '../game'
@@ -11,7 +11,7 @@ const lit = [1, 0, 0],
   shell = 0xdadfff,
   pink = 0xff244b
 function relic(item) {
- const violet=itemColors[item]
+  const violet = itemColors[item]
   const b = new Foundry()
   for (let i = 0; i < 6; i++) {
     const a = (i * TAU) / 6
@@ -29,18 +29,30 @@ function emblem(item) {
   const b = new Foundry()
   const hex = (r) => Array.from({ length: 6 }, (_, k) => polar((k * TAU) / 6, r))
   b.plate(hex(1.03), 0, 0.35, dark)
-  b.plate(hex(0.91), 0.19, 0.05, item===9?0x056481:item===4?0x951345:0x592098, lit)
-  if(item===9){
-    for(const y of [-.21,.29]){
-      for(const s of [-1,1])b.plate([[0,y+.42],[s*.53,y+.03],[s*.53,y-.24],[0,y+.13]],.26,.06,0xddffff,lit)
+  b.plate(hex(0.91), 0.19, 0.05, item === 9 ? 0x056481 : item === 4 ? 0x88420a : 0x592098, lit)
+  if (item === 9) {
+    for (const y of [-0.21, 0.29]) {
+      for (const s of [-1, 1])
+        b.plate(
+          [
+            [0, y + 0.42],
+            [s * 0.53, y + 0.03],
+            [s * 0.53, y - 0.24],
+            [0, y + 0.13],
+          ],
+          0.26,
+          0.06,
+          0xddffff,
+          lit,
+        )
     }
     return b.geometry()
   }
-  if(item===4){
-    b.plate(hex(.32),.26,.07,0xffecfe,lit)
-    for(let j=0;j<3;j++){
-      const a=TAU*j/3+TAU/4
-      b.plate([polar(a-.42,.28),polar(a+.42,.28),polar(a,.78)],.25,.06,0xffccfe,lit)
+  if (item === 4) {
+    b.plate(hex(0.32), 0.26, 0.07, 0xffecfe, lit)
+    for (let j = 0; j < 3; j++) {
+      const a = (TAU * j) / 3 + TAU / 4
+      b.plate([polar(a - 0.42, 0.28), polar(a + 0.42, 0.28), polar(a, 0.78)], 0.25, 0.06, 0xffedb8, lit)
     }
     return b.geometry()
   }
@@ -279,9 +291,9 @@ export function createSeekerStage(parent) {
   const array = make(emitter.geometry())
   const rocket = torpedo(),
     pods = Array.from({ length: 8 }, () => make(rocket))
-  const updateArsenal=arsenal(root,body)
-  const variants=[1,4,9].map(item=>({item,ring:relic(item),icon:emblem(item)}))
-  const supply=variants.map(v=>({rings:make(v.ring),icon:make(v.icon)}))
+  const updateArsenal = arsenal(root, body)
+  const variants = [1, 4, 9].map((item) => ({ item, ring: relic(item), icon: emblem(item) }))
+  const supply = variants.map((v) => ({ rings: make(v.ring), icon: make(v.icon) }))
   const flareGeo = new T.ConeGeometry(0.43, 3.1, 12, 1, true).rotateX(Math.PI / 2).translate(0, 0, 2.63)
   const flareMat = new T.MeshBasicMaterial({
     color: 0xffd053,
@@ -300,7 +312,12 @@ export function createSeekerStage(parent) {
     current = new T.Vector3(),
     previous = new T.Vector3()
   function note(e) {
-    if (['pickup', 'launch', 'blast', 'seeker_wall','mine_blast','warp_in','warp_wall','warp_out'].includes(e.kind)) events.push(e)
+    if (
+      ['pickup', 'launch', 'blast', 'seeker_wall', 'mine_blast', 'warp_in', 'warp_wall', 'warp_out'].includes(
+        e.kind,
+      )
+    )
+      events.push(e)
   }
   function update(g, p, free) {
     const slot = g.inventory?.[p.i]
@@ -308,7 +325,7 @@ export function createSeekerStage(parent) {
     if (!slot) return
     const now = g.time
     const gap = (s) => wrap(s - p.s + length * 0.5) - length * 0.5
-    updateArsenal(g,p,free,gap,events)
+    updateArsenal(g, p, free, gap, events)
     bursts.reset()
     const start = g.capsules.findIndex(
       (c) => gap(c.s) > 0 && gap(c.s) < 155 && p.s + gap(c.s) < length * g.totalLaps,
@@ -318,9 +335,9 @@ export function createSeekerStage(parent) {
       if (!rings.visible) continue
       const c = g.capsules[start + k],
         d = gap(c.s)
-      const variant=variants.find(v=>v.item===c.item)
-      rings.geometry=variant.ring
-      icon.geometry=variant.icon
+      const variant = variants.find((v) => v.item === c.item)
+      rings.geometry = variant.ring
+      icon.geometry = variant.icon
       const pull =
         (1 - T.MathUtils.smoothstep(d, 0, 15)) *
         (1 - T.MathUtils.smoothstep(Math.hypot(c.x - p.x, c.y - p.y), 2.9, 3.5))
@@ -377,7 +394,7 @@ export function createSeekerStage(parent) {
     }
     while (events.length && events[0].tick / 120 < now - 1.2) events.shift()
     for (const e of events) {
-      if(e.kind.startsWith('warp_')) continue
+      if (e.kind.startsWith('warp_')) continue
       if (e.kind === 'pickup' && e.i !== p.i) continue
       const age = Math.max(0, now - e.tick / 120)
       if (!free && (gap(e.s) < -22 || gap(e.s) > 285)) continue
@@ -387,8 +404,8 @@ export function createSeekerStage(parent) {
       const x = e.x + (firing ? (e.x > 0 ? -1.15 : 1.15) : 0)
       const center = pos(f, x, e.y)
       if (!pickup && !firing) {
-        bursts.show(center, age, e.value,e.kind==="mine_blast")
-        for (let i = 0; i < 248; i++) effects.add(center, age / 1.2, i, e.kind==="mine_blast"?5:4, 0.49)
+        bursts.show(center, age, e.value, e.kind === 'mine_blast')
+        for (let i = 0; i < 248; i++) effects.add(center, age / 1.2, i, e.kind === 'mine_blast' ? 5 : 4, 0.49)
         continue
       }
       if (age > 0.55) continue

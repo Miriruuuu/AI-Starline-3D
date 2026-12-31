@@ -17,6 +17,7 @@ using namespace star;
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 std::map<string, Track> tracks;
+J published = J::array(), archived = J::array();
 string address = "127.0.0.1:5210", botPath;
 std::atomic<int> serial{};
 J library() {
@@ -36,9 +37,7 @@ int api(mg_connection *c, void *) {
   string uri = mg_get_request_info(c)->local_uri;
   string body;
   if (uri == "/api/list") {
-    J j = {{"files", library()}, {"tracks", J::array()}, {"bot", fs::exists(botPath)}};
-    for (auto &[id, t] : tracks)
-      j["tracks"].push_back({{"id", id}, {"name", t.name}, {"world", t.world}, {"length", t.length}, {"modes", t.modes}});
+    J j = {{"files", library()}, {"tracks", published}, {"archived", archived}, {"bot", fs::exists(botPath)}};
     body = j.dump();
   } else if (uri.starts_with("/api/track/") && tracks.contains(uri.substr(11)))
     body = tracks.at(uri.substr(11)).geometry;
@@ -180,6 +179,7 @@ struct Session {
             {"config", tape->cfg},
             {"gates", race->gates},
             {"rails", race->rails},
+            {"zones", race->tr.zones},
             {"roster", tape->roster},
             {"faults", tape->faults}});
       show();
@@ -314,11 +314,25 @@ void closed(const mg_connection *c, void *) {
 int main(int argc, char **argv) try {
   timeBeginPeriod(1);
   fs::create_directories("replays");
-  for (auto &f : fs::directory_iterator("assets/tracks"))
-    if (f.path().extension() == ".json") {
+  // Keep original geometry available to the replay reader, outside the race picker.
+  auto load = [](const fs::path &dir, J &list) {
+    for (const auto &f : fs::directory_iterator(dir)) {
+      if (!f.is_regular_file() || f.path().extension() != ".json") continue;
       string id = f.path().stem().string();
-      tracks.try_emplace(id, id);
+      auto [it, inserted] = tracks.try_emplace(id, id);
+      if (!inserted) throw std::runtime_error("duplicate track id: " + id);
+      const auto &t = it->second;
+      list.push_back({{"id", id}, {"name", t.name}, {"world", t.world}, {"tag", t.tag},
+                      {"length", t.length}, {"modes", t.modes}});
     }
+  };
+  load("assets/tracks", published);
+  if (fs::exists("assets/tracks/archive")) load("assets/tracks/archive", archived);
+  const vector<string> worlds = {"event-horizon","clockwork","atlantis","celestial","frostheim","evergreen"};
+  auto order = [&](const J &t) { return std::find(worlds.begin(), worlds.end(), t.at("world").get<string>()); };
+  std::sort(published.begin(), published.end(), [&](const J &a, const J &b) {
+    return order(a) == order(b) ? a.at("id") < b.at("id") : order(a) < order(b);
+  });
   botPath = (fs::absolute(argv[0]).parent_path() / "reference_bot.exe").string();
   if (argc > 1)
     address = "127.0.0.1:" + std::to_string(std::stoi(argv[1]));

@@ -28,7 +28,7 @@ const pilotName = computed(() => findPilot(appStore.pilotModel).name)
 
 const profileText = computed(() => {
   const ctrl = appStore.mouse ? `鼠标 ${appStore.gain.toFixed(1)}×` : '键盘操控'
-  const trackName = currentTrack.value?.name || '引力弧线'
+  const trackName = currentTrack.value?.name || '—'
   const rule = appStore.mode === 'battle' ? (appStore.assist ? ' · 辅助开' : ' · 标准赛') : ''
   return `v${appStore.rules} · ${ctrl} · ${trackName} · ${pilotName.value}${rule}`
 })
@@ -112,7 +112,7 @@ function modePB(mode: RaceMode): string | null {
                 <span>PB {{ modePB(m.id) }}</span>
               </span>
             </span>
-            <span class="blade-desc">{{ m.id==='battle' && appStore.rules===2 ? '周期缩管抢位 · 星导追击与闪避 · 率先冲线' : m.desc }}</span>
+            <span class="blade-desc">{{ m.id==='battle' && appStore.rules===2 ? '缩管抢位 · 光速跃迁 · 星导与水雷' : m.desc }}</span>
           </span>
         </button>
       </nav>

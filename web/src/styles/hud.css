@@ -216,6 +216,54 @@
   text-shadow: 0 0 12px rgba(255, 214, 105, 0.65);
 }
 
+#drift {
+  position: absolute;
+  bottom: 14%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(90deg, transparent, #041538dc 20% 80%, transparent);
+  padding: 7px 38px;
+  text-align: center;
+  font: 700 14px var(--font-display);
+  letter-spacing: .12em;
+  text-shadow: 0 0 9px currentColor;
+  pointer-events: none;
+}
+#driftCombo {
+  display: block;
+  font: 900 italic 17px var(--font-mono), var(--font-display);
+  margin-bottom: 4px;
+  color: #70f5ff;
+}
+#driftCombo[hidden] { display: none; }
+#driftCombo.violet { color: #ddadff; }
+#driftCombo.spectrum {
+  color: transparent;
+  background: linear-gradient(110deg,#6dffff 12%,#dcaaff 38%,#ffb9dc 58%,#fff197 72%,#91ffcf);
+  background-clip: text;
+  filter: drop-shadow(0 0 6px #65dfff99);
+}
+#driftTier { margin-right: 12px; font-weight: 800; }
+#driftCue { color: #f2fbff; white-space: nowrap; }
+#drift > div { position: relative; margin: 6px auto 0; width: 204px; background: #a3dcff40; }
+#drift > div::after {
+  content: '';
+  position: absolute;
+  left: 53px;
+  top: -2px;
+  width: 2px;
+  height: 8px;
+  background: white;
+  box-shadow: 66px 0 white, 150px 0 white;
+}
+#driftFill {
+  display: block;
+  height: 4px;
+  background: linear-gradient(90deg,#63fbff 26%,#ac8aff 27%,#e385ff 58%,#ff96c3 59%,#ffe47a 78%,#61ffcf);
+  background-size: 204px 100%;
+  box-shadow: 0 0 8px currentColor;
+}
+
 #draft {
   position: absolute;
   bottom: calc(4vh + 162px);
@@ -306,6 +354,14 @@
     linear-gradient(90deg, transparent 49.6%, rgba(101, 223, 255, 0.44) 50%, transparent 50.6%),
     linear-gradient(transparent 49.6%, rgba(101, 223, 255, 0.44) 50%, transparent 50.6%), rgba(5, 19, 42, 0.74);
   border-radius: 50%;
+}
+
+#radar.maelstrom::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(circle closest-side, #9a50ffbb 14%, #d1a0ff 15%, transparent 17% 29%, #52ffe275 31% 47%, transparent 50%);
 }
 
 #radar b,
@@ -607,13 +663,63 @@
 }
 
 #warpMeter {
- position:absolute;bottom:10vh;left:50%;transform:translateX(-50%) skew(-10deg);
- background:linear-gradient(100deg,#04182af5,#0a455fe8);
- color:#98ffff;letter-spacing:.15em;font:700 14px var(--font-display);
- padding:7px 18px;border-inline:2px solid #76f9ff;
- box-shadow:0 0 22px #15cbfe33;
+  position: absolute;
+  bottom: 10vh;
+  left: 50%;
+  transform: translateX(-50%) skew(-10deg);
+  background: linear-gradient(100deg, #04182af5, #0a455fe8);
+  color: #98ffff;
+  letter-spacing: 0.15em;
+  font: 700 14px var(--font-display);
+  padding: 7px 18px;
+  border-inline: 2px solid #76f9ff;
+  box-shadow: 0 0 22px #15cbfe33;
 }
-#warpMeter span {margin-left:24px;color:white;font:700 14px var(--font-mono)}
-#warpMeter i {position:absolute;bottom:0;left:0;height:3px;background:#70ffff;box-shadow:0 0 10px cyan}
-#seekerSlot[data-item='4'] {background:linear-gradient(110deg,#27112aef,#601337dd)}
-#seekerSlot[data-item='9'] {background:linear-gradient(110deg,#091930ef,#0c405cdd)}
+#warpMeter span {
+  margin-left: 24px;
+  color: white;
+  font: 700 14px var(--font-mono);
+}
+#warpMeter i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: #70ffff;
+  box-shadow: 0 0 10px cyan;
+}
+#seekerSlot[data-item='4'] {
+  background: linear-gradient(110deg, #21152aeb, #65370ae8);
+}
+#seekerSlot[data-item='9'] {
+  background: linear-gradient(110deg, #091930ef, #0c405cdd);
+}
+
+#riftMeter {
+  position: absolute;
+  left: 50%;
+  bottom: 18vh;
+  transform: translateX(-50%);
+  border-inline: 2px solid currentColor;
+  background: linear-gradient(105deg,#0e112ce8,#211343e8);
+  padding: 8px 16px;
+  font: 700 14px var(--font-display);
+  white-space: nowrap;
+}
+#riftMeter span { margin-left: 20px; font-family: var(--font-mono); }
+#riftMeter i { position:absolute; bottom:0; left:0; height:3px; background:currentColor; box-shadow:0 0 10px currentColor; }
+#riftBand {
+  position:absolute;
+  inset:0;
+  border-radius:50%;
+  background:linear-gradient(to right, transparent 64.7%, #64deff9e 64.7% 66%, #8272ec44 66% 70.6%, #9752ffb8 70.6% 82.35%, #ff6582a8 82.35% 89.7%, #ff293fff 89.7% 92%, #f2103d66 92%);
+}
+#starBank {
+  display:block;
+  margin-bottom:5px;
+  color:#bfeaff;
+  font:600 12px var(--font-mono);
+  letter-spacing:.05em;
+}
+#starBank.charged {color:#ffda81;text-shadow:0 0 9px #ff940b8c}
+#starBank[hidden] {display:none}

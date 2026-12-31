@@ -4,7 +4,9 @@
 
 ## 开始飞行
 
-解压 [15 款载具试玩包](release/STARLINE-Crafts-R4.zip)，双击 start.bat，保留启动窗口。游戏与 Bot 都在本机运行，网页地址为 [本机入口](http://127.0.0.1:5210/)。关闭窗口即可停止。首次建议选引力弧线和战斗竞速，再换潮汐折返。按 Esc 看说明，完整操作见 [PLAY.md](PLAY.md)。
+当前开发版支持四条世界主赛道，默认进入引力断层·极光。可在主页选择主场，在对局配置单独换景。详见 [赛道清单](docs/game-rules.md#7-检查面计圈排名与官方赛道)。
+
+历史发行版可解压 [15 款载具试玩包](release/STARLINE-Crafts-R4.zip)，双击 start.bat，保留启动窗口。游戏与 Bot 都在本机运行，网页地址为 [本机入口](http://127.0.0.1:5210/)。关闭窗口即可停止。首次建议选引力弧线和战斗竞速，再换潮汐折返。按 Esc 看说明，完整操作见 [PLAY.md](PLAY.md)。
 
 点击 START 进入展示台，选择载具，按住 Shift 试飞。可同时拖动旋转、滚轮缩放。最后四款为东方游龙、绯樱和伞、零式光轮和深海梦境。
 
@@ -25,7 +27,7 @@ Set-Location D:/SOLO/AI-Starline-3D
 只改网页可在 web 中执行 npm.cmd run build 再刷新，或启动 npm.cmd run dev 并访问 5211。修改核心后停止旧 host，重新构建。打包用 ./scripts/package.ps1 -Name STARLINE-next，目标目录需为新目录。原 Demo 仅用于重新提取对照数据，运行和构建无须其他游戏源码。
 
 ~~~powershell
-./build/starline_arena.exe --track wave --mode classic --seeds '0,7,19' --rotate > build/series.jsonl
+./build/starline_arena.exe --rules 2 --track horizon-aurora --mode classic --seeds '0,7,19' --rotate > build/series.jsonl
 ./build/starline_arena.exe --bot ./build/reference_bot.exe --save replays/sample.slr
 ./build/starline_arena.exe --verify replays/sample.slr --runs 100
 ./build/starline_arena.exe --inspect replays/sample.slr > build/sample.json

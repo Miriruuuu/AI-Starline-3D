@@ -1,4 +1,7 @@
-import {itemColors,itemNames} from './render/arsenal'
+import { clearance } from './render/circuit/stairway'
+import { waveTarget } from './render/circuit/abyss'
+import { updateGravityHud } from './render/circuit/gravity'
+import { itemColors, itemNames } from './render/arsenal'
 import './src/styles/tokens.css'
 import './src/styles/menu.css'
 import './src/styles/drawers.css'
@@ -8,16 +11,20 @@ import { createApp } from 'vue'
 import {
   track,
   setActiveTrack,
+  publishedTrack,
   applyMatchLayout,
   squeeze,
   spacing,
   throat,
+  frostEnd,
+  frame as trackFrame,
   mouseForce,
   names,
   colors,
   wrap,
   length,
   nextGate,
+  isOpenSky,
   R,
   clamp,
 } from './game'
@@ -149,8 +156,8 @@ async function receive(j) {
       appStore.trackId = track.id
       needRebuild = true
     }
-    if (j.gates || j.rails) {
-      applyMatchLayout(j.gates, j.rails)
+    if (j.gates || j.rails || j.zones) {
+      applyMatchLayout(j.gates, j.rails, j.config?.legacySanctum ? j.zones?.map(z=>({...z,legacySanctum:true})) : j.zones)
       needRebuild = true
     }
     if (needRebuild) rebuildTrack()
@@ -164,7 +171,8 @@ async function receive(j) {
   j.rank = j.order.map((i) => j.players[i])
   for (const e of j.events) {
     trackEvent(e, j)
-    if (!playback && (e.kind==='mine_blast' || e.kind === 'blast' || e.kind === 'seeker_wall')) blastReport(e, j)
+    if (!playback && (e.kind === 'mine_blast' || e.kind === 'blast' || e.kind === 'seeker_wall'))
+      blastReport(e, j)
     const p = { ...j.players[e.i], s: e.s, x: e.x, y: e.y }
     if (playback) {
       if (['strike', 'contact'].includes(e.kind) && j.tick - e.tick < 43)
@@ -275,6 +283,25 @@ function announce(s, d = 1.1, style = '') {
   until = time + d
 }
 
+function splash(stroke) {
+  if (!ctx || !appStore.sound) return
+  const t = ctx.currentTime, d = stroke ? .36 : .72
+  const noise = ctx.createBuffer(1, Math.ceil(d * ctx.sampleRate), ctx.sampleRate)
+  const data = noise.getChannelData(0)
+  for (let i=0; i<data.length; ++i) data[i] = Math.random()*2-1
+  const src = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), gain = ctx.createGain()
+  src.buffer = noise
+  filter.type = 'lowpass'
+  filter.frequency.setValueAtTime(stroke ? 1450 : 2700,t)
+  filter.frequency.exponentialRampToValueAtTime(120,t+d)
+  gain.gain.setValueAtTime(.001,t)
+  gain.gain.linearRampToValueAtTime(.42,t+.022)
+  gain.gain.exponentialRampToValueAtTime(.001,t+d)
+  src.connect(filter).connect(gain).connect(ctx.destination)
+  src.start(t)
+  tone(stroke ? 86 : 62, d, .16)
+}
+
 function burstSound(kind) {
   if (!ctx || !appStore.sound) return
   const now = ctx.currentTime
@@ -296,7 +323,9 @@ function burstSound(kind) {
 
 let reportUntil = 0
 function blastReport(e, j) {
-  const victims = j.events.filter((h) => h.value === e.value && (h.kind==='mine_hit'||h.kind === 'direct' || h.kind === 'impact'))
+  const victims = j.events.filter(
+    (h) => h.value === e.value && (h.kind === 'mine_hit' || h.kind === 'direct' || h.kind === 'impact'),
+  )
   const local = j.players[0]
   const dist = Math.abs(wrap(local.s - e.s + length * 0.5) - length * 0.5)
   if (dist < 115 || !e.i) {
@@ -304,7 +333,7 @@ function blastReport(e, j) {
     tone(126, 0.36, volume)
     tone(65, 0.47, volume * 0.8)
   }
-  const mine=e.kind==='mine_blast'
+  const mine = e.kind === 'mine_blast'
   if (!mine && e.other === 0 && !victims.some((h) => h.other === 0)) announce('避开爆炸', 0.54)
   if (e.i !== 0) return
   const n = victims.length,
@@ -323,31 +352,167 @@ function blastReport(e, j) {
             : '星导引爆'
   const box = $('salvo')
   box.className = n > 1 ? 'multi' : n ? '' : 'miss'
-  box.firstElementChild.textContent = mine ? (n?'水雷命中':'水雷引爆') : title
+  box.firstElementChild.textContent = mine ? (n ? '水雷命中' : '水雷引爆') : title
   box.lastElementChild.textContent = n
     ? (n > 1 ? n + ' 人命中' : direct ? '精准命中' : '爆破命中') +
       '  ·  ' +
       victims.map((h) => names[j.players[h.other].id]).join(' / ')
-    : mine?'未造成伤害':e.kind === 'seeker_wall'
-      ? '撞壁 · 无人波及'
-      : '未命中 · ' + names[j.players[e.other].id]
+    : mine
+      ? '未造成伤害'
+      : e.kind === 'seeker_wall'
+        ? '撞壁 · 无人波及'
+        : '未命中 · ' + names[j.players[e.other].id]
   reportUntil = time + (n > 1 ? 1.65 : n ? 1.25 : 0.8)
   if (n) tone(direct ? 1460 : 970, 0.17, 0.1)
   if (n > 1) tone(1820, 0.28, 0.09)
 }
-function fx(k, p, v, rawValue = 0) {
-  if(!p.i){
-    if(k==='warp_in'){tone(480,.24,.12);tone(820,.38,.08)}
-    if(k==='warp_out'){tone(260,.26,.1);announce('跃迁结束',.45)}
-    if(k==='warp_wall')announce('撞壁 · 跃迁中断',.72)
-    if(k==='warp_busy')announce('跃迁中 · 道具保留',.72)
-    if(k==='mine_drop'){tone(255,.21,.11);announce('三枚水雷已布设',.64)}
-    if(k==='mine_blocked')announce('空间不足 · 水雷保留',.68)
+// A pitched-down, filtered growl rises over the wind as the dragon surfaces.
+function dragonCall() {
+  if (!ctx || !appStore.sound) return
+  const now=ctx.currentTime
+  const throat=ctx.createBiquadFilter(),level=ctx.createGain()
+  throat.type='lowpass'
+  throat.frequency.setValueAtTime(180,now)
+  throat.frequency.linearRampToValueAtTime(890,now+.36)
+  throat.frequency.exponentialRampToValueAtTime(125,now+1.75)
+  level.gain.setValueAtTime(0,now)
+  level.gain.linearRampToValueAtTime(.075,now+.23)
+  level.gain.exponentialRampToValueAtTime(.001,now+1.78)
+  throat.connect(level).connect(ctx.destination)
+  for(const f of [57,61,83]){
+    const source=ctx.createOscillator()
+    source.type='sawtooth'
+    source.frequency.setValueAtTime(f,now)
+    source.frequency.exponentialRampToValueAtTime(f*1.9,now+.36)
+    source.frequency.exponentialRampToValueAtTime(f*.57,now+1.72)
+    source.connect(throat)
+    source.start(now)
+    source.stop(now+1.8)
   }
-  if(k==='mine_hit' && !v.i){tone(86,.22,.16);announce('触雷 · '+p.name,.74)}
+}
+function fx(k, p, v, rawValue = 0) {
+  if (!p.i) {
+    if(k==='drift_tier') tone(460+rawValue*165,.14,.042)
+    if(k==='drift_link') {
+      const n = latest?.driftChain?.[p.i]
+      if (!n) announce('连续换向',.44,'bullseye')
+      else if ([2,4,6,8].includes(n)) announce(['','','双轨冰晶','','极紫飘带','','虹彩长尾','','极光风暴'][n],.65,'bullseye')
+    }
+    if(k==='drift_jet') tone(116+rawValue*34,.32,.088)
+    if(k==='wind_lift'){
+      tone(480+rawValue*120,.28,.075)
+      announce('御风　'+rawValue+' / 3',.55,'bullseye')
+    }
+    if(k==='wind_pass') announce('掠过风柱',.42)
+    if(k==='dragon_call'){
+      dragonCall()
+      announce('龙腾九霄　·　追随金流',.86,'bullseye')
+    }
+    if(k==='sun_gate'){
+      tone(120,.57,.16)
+      announce('穿日　'+Math.round(rawValue*3.6)+' km/h',.86,'bullseye')
+    }
+    if (k === 'sky_dive') {
+      announce(latest.clouds ? '↓ 俯冲　·　自动接浪' : '九天坠落　↓ 下压俯冲',1.25)
+      if (ctx && appStore.sound) {
+        const t = ctx.currentTime, noise = ctx.createBuffer(1,ctx.sampleRate*3,ctx.sampleRate)
+        const data = noise.getChannelData(0)
+        for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1
+        const src=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain()
+        src.buffer=noise
+        filter.frequency.setValueAtTime(190,t)
+        filter.frequency.exponentialRampToValueAtTime(1850,t+2.25)
+        gain.gain.setValueAtTime(0,t)
+        gain.gain.linearRampToValueAtTime(.19,t+2.2)
+        gain.gain.linearRampToValueAtTime(0,t+3)
+        src.connect(filter).connect(gain).connect(ctx.destination)
+        src.start(t)
+      }
+    }
+    if(k==='sky_pull'){tone(820,.35,.09);announce('完美拉升　·　掠云',.85,'bullseye')}
+    if (k === 'cloud_catch') {
+      tone(320,.16,.055)
+      announce('接浪　·　↓ 压低加速',.72,'bullseye')
+    }
+    if (k === 'cloud_jump') {
+      tone(645,.19,.06)
+      announce('踏浪腾空',.46,'bullseye')
+    }
+    if (k === 'cloud_land') {
+      splash(true)
+      announce(wrap(p.s)<1310 ? '落地加速　·　下一浪偏右 ↗' : '落地加速',.65,'bullseye')
+    }
+    if(k==='cloud_sink'){tone(94,.4,.12);announce('陷入云层　·　回中',.6)}
+    if (k === 'awaken') {
+      tone(106,.68,.16)
+      announce('海神苏醒　·　连续蹬水',.65,'bullseye')
+    }
+    if (k === 'tidal_jet') {
+      splash(false)
+      tone(74,.68,.18)
+      announce((rawValue===30?'极限喷射':'海神喷射')+'　'+Math.round(p.v*3.6)+' km/h',1.05,'bullseye')
+    }
+    if (k === 'whale') {
+      announce('鲸歌同行　·　追上金色浪峰', .85)
+      if (ctx && appStore.sound) {
+        const t = ctx.currentTime, call = ctx.createOscillator(), gain = ctx.createGain()
+        call.frequency.setValueAtTime(156, t)
+        call.frequency.exponentialRampToValueAtTime(273, t+.46)
+        call.frequency.exponentialRampToValueAtTime(112, t+1.85)
+        gain.gain.setValueAtTime(0, t)
+        gain.gain.linearRampToValueAtTime(.072, t+.29)
+        gain.gain.exponentialRampToValueAtTime(.001, t+1.94)
+        call.connect(gain).connect(ctx.destination)
+        call.start(t)
+        call.stop(t+2)
+      }
+    }
+    if (k === 'surf') {
+      splash(true)
+      announce((rawValue===2?'完美乘浪':'借浪推进')+'　×'+latest.abyss[0].rides,.65,'bullseye')
+    }
+    if (k === 'wash') announce('错过浪峰',.48)
+    if (k === 'maelstrom') { splash(false);announce('深渊之眼　·　顺时针绕开涡心',1.42) }
+    if (k === 'undertow') announce('涡心扰流　·　向外拉',.65)
+    if (k === 'spiral') {tone(320+rawValue*80,.15,.09);announce('顺流加速　×'+rawValue,.56,'bullseye')}
+    if (k === 'dive' || (k === 'surface' && !latest.poseidon) || k === 'stroke') {
+      const run = latest.tide?.[0]?.run || 0
+      const msg = k === 'dive' ? '潜航　·　穿过水环蹬水' : k === 'surface' ? '破水而出' :
+        run >= 3 ? '超空泡航行　×' + run : run ? '完美蹬水' : '脉冲推进'
+      announce(msg, k === 'stroke' ? .54 : .9, 'bullseye')
+      splash(k === 'stroke')
+    }
+    if (k === 'star_bank') announce('星能锁定　'+rawValue+' / 9　·　向左切入', 1.05, 'bullseye')
+    if (k === 'rift_ready') tone(1050, .22, .1)
+    if (k === 'rift_launch') {
+      if (latest.aurora?.[0]?.tier === 3) announce('✦ 超级弹射　522 km/h',1.1,'bullseye')
+      tone(540, .32, .14)
+      tone(1360, .44, .08)
+    }
+    if (k === 'rift_overload') tone(74, .38, .2)
+    if (k === 'warp_in') {
+      tone(480, 0.24, 0.12)
+      tone(820, 0.38, 0.08)
+    }
+    if (k === 'warp_out') {
+      tone(260, 0.26, 0.1)
+      announce('跃迁结束', 0.45)
+    }
+    if (k === 'warp_wall') announce('撞壁 · 跃迁中断', 0.72)
+    if (k === 'warp_busy') announce('跃迁中 · 道具保留', 0.72)
+    if (k === 'mine_drop') {
+      tone(255, 0.21, 0.11)
+      announce('三枚水雷已布设', 0.64)
+    }
+    if (k === 'mine_blocked') announce('空间不足 · 水雷保留', 0.68)
+  }
+  if (k === 'mine_hit' && !v.i) {
+    tone(86, 0.22, 0.16)
+    announce('触雷 · ' + p.name, 0.74)
+  }
   if (k === 'pickup' && !p.i) {
     tone(1160, 0.14, 0.095)
-    announce(itemNames[latest.capsules[rawValue].item]+' · 已装填', 0.64)
+    announce(itemNames[latest.capsules[rawValue].item] + ' · 已装填', 0.64)
   }
   if (k === 'no_lock' && !p.i) announce('暂无可锁定目标 · 星导保留', 0.85)
   if (k === 'launch') {
@@ -419,7 +584,26 @@ function fx(k, p, v, rawValue = 0) {
     tone(105, 0.22, 0.16)
     if (v > 10) announce('撞壁　−' + Math.round(v * 3.6) + ' km/h', 0.55)
   }
+  if (k === 'star_core') {
+    tone(rawValue>=6 ? 1450 : 1120, .12, .07)
+    if (rawValue === 6 && !(latest.aurora && wrap(p.s)>2200)) {
+      triggerBurstKick(false)
+      announce('✦ 六星连携　星流加速', .84, 'bullseye')
+    }
+  }
+  if (k === 'perfect_dock') {
+    triggerBurstKick(false)
+    tone(880, .36, .11)
+    tone(1760, .48, .08)
+    announce('✦ 完美接入　+20% 槽', 1.05, 'bullseye')
+  }
+  if (k === 'dock') {
+    tone(550,.24,.08)
+    announce('轨道接入　穹顶重启', .83)
+  }
   if (k === 'gate') {
+    if (latest?.tide && wrap(p.s) >= 1100 && wrap(p.s) < (latest.poseidon ? 2900 : 1900)) return
+    if (latest?.stars && isOpenSky(p.s)) return
     if (isV2()) {
       if (v === 1) {
         tone(1320, 0.22, 0.12)
@@ -487,6 +671,10 @@ function set(s) {
 }
 
 function home(keepOverlay = false) {
+  if (playback && publishedTrack(track.id) !== track.id) {
+    location.replace('/?track=' + publishedTrack(track.id))
+    return
+  }
   send('stop')
   reset()
   latest = null
@@ -673,6 +861,7 @@ function applyWorld(id) {
   const spec = setWorld(id)
   appStore.worldId = spec.id
   const params = new URLSearchParams(location.search)
+  params.set('track', track.id)
   if (spec.id === track.world) params.delete('world')
   else params.set('world', spec.id)
   const qs = params.toString()
@@ -682,13 +871,17 @@ function applyWorld(id) {
 async function applyTrack(trackId) {
   await setActiveTrack(trackId)
   appStore.trackId = track.id
-  rebuildTrack()
+  if (track.world && track.world !== appStore.worldId) {
+    applyWorld(track.world)
+  } else {
+    rebuildTrack()
+  }
   if (appStore.mode === 'solo' && appStore.ghost && !appStore.ghost.includes('-' + track.id + '-solo.slr')) {
     appStore.ghost = ''
   }
   best = getBestLap(track.id, appStore.mode, appStore.assist) ?? Infinity
   const params = new URLSearchParams(location.search)
-  if (track.id === 'arc') params.delete('track')
+  if (track.id === publishedTrack(null, params.get('world'))) params.delete('track')
   else params.set('track', track.id)
   const qs = params.toString()
   history.replaceState({}, '', qs ? '?' + qs : location.pathname)
@@ -728,7 +921,12 @@ const uiHandlers = {
     void applyTrack(trackId)
   },
   selectWorld(worldId) {
-    applyWorld(worldId)
+    const primary = appStore.tracks.find((t) => t.world === worldId)
+    if (appStore.overlay === 'none' && primary && primary.id !== track.id) {
+      void applyTrack(primary.id)
+    } else {
+      applyWorld(worldId)
+    }
   },
   launch() {
     start()
@@ -888,13 +1086,54 @@ function push() {
 }
 for (const k of ['mousemove', 'mousedown', 'mouseup', 'keydown', 'keyup']) addEventListener(k, push)
 
+let radarRadius = R
 function place(id, x, y) {
-  $(id).style.left = 50 + (x / R) * 50 + '%'
-  $(id).style.top = 50 - (y / R) * 50 + '%'
+  $(id).style.left = 50 + (x / radarRadius) * 50 + '%'
+  $(id).style.top = 50 - (y / radarRadius) * 50 + '%'
 }
 
 function hud(p) {
-  const gate = nextGate(p.s),
+  radarRadius = updateGravityHud(g,p,R)
+  const along = wrap(p.s), wave=waveTarget(g.abyss?.[p.i],along)
+  const slide = g.drift?.[p.i], iceExit = frostEnd()
+  $('drift').hidden = !slide || along<400 || (along>=iceExit && !slide.jet) || p.done
+  if (!$('drift').hidden) {
+    const t = slide.ticks
+    const level = t >= 204 ? 3 : t >= 120 ? 2 : t >= 54 ? 1 : 0
+    const jetOnly = !t && slide.jet > 0
+    const tier = jetOnly ? slide.level : level
+    const title = ['蓄能', '霜蓝', '极紫', '虹彩'][tier]
+    const combo = g.driftChain?.[p.i] || 0
+    const waltz = !!g.driftChain
+    const badge = $('driftCombo')
+    badge.hidden = !combo
+    badge.textContent = (combo >= 8 ? '❄ 极光风暴' : 'DRIFT') + ' ×' + combo
+    badge.className = combo >= 6 ? 'spectrum' : combo >= 4 ? 'violet' : ''
+    const bend = trackFrame(along + (waltz ? Math.min(24,p.v*.18) : 12)).kx
+    const side = bend > 0 ? 1 : -1
+    const dir = side > 0 ? '→' : '←'
+    const nearEdge = Math.abs(p.x) > 9 && p.x * p.vx > 0
+    const swapping = t && slide.direction !== side
+    let cue
+    if (along < 550) cue = '跟箭头转向'
+    else if (along >= iceExit) cue = '出峡喷射'
+    else if (nearEdge) cue = (p.x > 0 ? '←' : '→') + ' 反打回正'
+    else if (waltz && swapping && level) cue = dir + ' 反打喷射'
+    else if (waltz && along >= iceExit-50 && level) cue = '回中冲出冰峡'
+    else if (waltz && level === 3 && along > 2710) cue = dir + ' 大回旋 · 保持'
+    else if (waltz && level === 3) cue = dir + ' 保持至反弯'
+    else if (level === 3) cue = '回中喷射'
+    else if (swapping) cue = dir + ' 反打接弯'
+    else if (slide.gap > 8 && level) cue = dir + ' 续漂 / 回中喷射'
+    else if (t && !slide.gap) cue = dir + ' 保持方向'
+    else cue = dir + ' 顺弯起漂'
+    $('driftTier').textContent = along < 550 ? '永冻冰峡' : jetOnly ? title + '喷射' : title
+    $('driftCue').textContent = cue
+    $('drift').style.color = ['#dcfaff','#66edff','#ebb1ff','#ffed9e'][tier]
+    $('driftFill').style.width = Math.min(100,jetOnly ? 100*slide.jet/(42+tier*26) : 100*t/204)+'%'
+  }
+  const vortex=g.abyss && along>=2250 && along<2650
+  const gate = wave || nextGate(p.s),
     rank = g.rank,
     lapsTotal = appStore.laps
   $('hud').style.boxShadow = p.flinch
@@ -915,10 +1154,22 @@ function hud(p) {
           ? '移动鼠标转向'
           : ''
   const slot = g.inventory?.[p.i]
-  $('warpMeter').hidden=!slot?.warp
-  if(slot?.warp){
-    $('warpMeter').querySelector('span').textContent=(slot.warp/120).toFixed(2)+' s'
-    $('warpMeter').querySelector('i').style.width=(slot.warp/1.8)+'%'
+  if (g.clouds && along >= 880 && along < 1020 && !g.skyPull[p.i] && p.v>=108 && !slot?.warp && !g.clouds[p.i].riding) {
+    $('notice').innerText = along>=910 && clearance(p,g.time)<=6.7 ? '↑ 拉升有额外加速' : '即将自动接浪'
+    $('notice').className='bullseye'
+  } else if (!g.clouds && g.skyPull && along >= 855 && along < 1500) {
+    const height = clearance(p, g.time)
+    if (along < 1080 && !g.skyPull[p.i] && p.v >= 108 && !slot?.warp) {
+      $('notice').innerText = along >= 910 && height <= 6.7 ? '↑ 现在拉升！' : '准备拉升'
+      $('notice').className = 'bullseye'
+    }
+    if (height < 0 && along >= 910)
+      $('hud').style.boxShadow = 'inset 0 0 175px rgba(213,243,255,.94)'
+  }
+  $('warpMeter').hidden = !slot?.warp
+  if (slot?.warp) {
+    $('warpMeter').querySelector('span').textContent = (slot.warp / 120).toFixed(2) + ' s'
+    $('warpMeter').querySelector('i').style.width = slot.warp / 1.8 + '%'
   }
   $('seekerSlot').hidden = !slot
   $('salvo').hidden = !slot || time >= reportUntil
@@ -933,50 +1184,63 @@ function hud(p) {
       $('threat').classList.toggle('locked', locked)
       $('threat').textContent = locked ? '▲　爆点锁定 · 远离内圈　▲' : '▼　星导追踪中 · 立即变线　▼'
     }
-    if(!m){
-      const threat=g.mines.find(n=>{
-        const d=wrap(n.s-p.s)
-        return n.owner!==p.i && d<Math.max(72,p.v*.9) && Math.hypot(n.x-p.x,n.y-p.y)<4 &&
-        g.tick-n.born+d*120/Math.max(1,p.v)>=54
+    if (!m) {
+      const threat = g.mines.find((n) => {
+        const d = wrap(n.s - p.s)
+        return (
+          n.owner !== p.i &&
+          d < Math.max(72, p.v * 0.9) &&
+          Math.hypot(n.x - p.x, n.y - p.y) < 4 &&
+          g.tick - n.born + (d * 120) / Math.max(1, p.v) >= 54
+        )
       })
-      if(threat){
-        $('threat').hidden=false
+      if (threat) {
+        $('threat').hidden = false
         $('threat').classList.add('locked')
-        $('threat').textContent='◆　前方雷区　'+Math.ceil(wrap(threat.s-p.s))+' m　◆'
+        $('threat').textContent = '◆　前方雷区　' + Math.ceil(wrap(threat.s - p.s)) + ' m　◆'
       }
     }
     const q = g.players[slot.target]
     $('seekerSlot').classList.toggle('loaded', !!slot.item)
     $('itemTitle').textContent = itemNames[slot.item] || '道具槽 · 空'
-    const box=$('seekerSlot')
-    if(box.dataset.item!==String(slot.item)){
-      box.dataset.item=slot.item
-      box.style.color=slot.item?'#'+itemColors[slot.item].toString(16).padStart(6,'0'):'#c9bcf5'
-      const symbol={
-        0:'M-9 -1H9V1H-9Z M-1 -9H1V9H-1Z',
-        1:'M0 -16 4 -8V6H-4V-8Z M-6 0 -10 6V11L-6 8Z M6 0 10 6V11L6 8Z M-3 9H3L0 17Z',
-        4:'M0 -16 5 0 14 9 0 5 -14 9 -5 0Z M0 7 4 12 0 16 -4 12Z',
-        9:'M-11 -6 0 -15 11 -6V0L0 -8 -11 0Z M-11 6 0 -3 11 6V12L0 4 -11 12Z'
+    const box = $('seekerSlot')
+    if (box.dataset.item !== String(slot.item)) {
+      box.dataset.item = slot.item
+      box.style.color = slot.item ? '#' + itemColors[slot.item].toString(16).padStart(6, '0') : '#c9bcf5'
+      const symbol = {
+        0: 'M-9 -1H9V1H-9Z M-1 -9H1V9H-1Z',
+        1: 'M0 -16 4 -8V6H-4V-8Z M-6 0 -10 6V11L-6 8Z M6 0 10 6V11L6 8Z M-3 9H3L0 17Z',
+        4: 'M0 -16 5 0 14 9 0 5 -14 9 -5 0Z M0 7 4 12 0 16 -4 12Z',
+        9: 'M-11 -6 0 -15 11 -6V0L0 -8 -11 0Z M-11 6 0 -3 11 6V12L0 4 -11 12Z',
       }
-      box.querySelector('svg path:last-child').setAttribute('d',symbol[slot.item])
+      box.querySelector('svg path:last-child').setAttribute('d', symbol[slot.item])
     }
     if (slot.item) {
-      const key=appStore.mouse?'右键':'空格'
-      $('itemHint').textContent = slot.item===9?(slot.warp?'跃迁中 · 已保留':key+'跃迁 · 1.5 s') : slot.item===4?(slot.canDrop?key+'布雷 · 3 枚':'暂不可布雷 · 保留'): q
-        ? (appStore.mouse ? '右键' : '空格') + '发射 · ' + names[q.id] + ' ' + Math.ceil(q.s - p.s) + ' m'
-        : '等待前方目标 · 8–220 m'
+      const key = appStore.mouse ? '右键' : '空格'
+      $('itemHint').textContent =
+        slot.item === 9
+          ? slot.warp
+            ? '跃迁中 · 已保留'
+            : key + '跃迁 · 1.5 s'
+          : slot.item === 4
+            ? slot.canDrop
+              ? key + '布雷 · 3 枚'
+              : '暂不可布雷 · 保留'
+            : q
+              ? (appStore.mouse ? '右键' : '空格') + '发射 · ' + names[q.id] + ' ' + Math.ceil(q.s - p.s) + ' m'
+              : '等待前方目标 · 8–220 m'
     } else {
       const c = g.capsules.find((c) => c.s > wrap(p.s)) || g.capsules[0]
       const d = wrap(c.s - p.s)
       const available = p.s + d < length * g.totalLaps
       $('itemHint').textContent = available ? '靠近光环拾取　' + Math.ceil(d) + ' m' : '本圈补给结束'
-      if (available && d < 155) {
+      if (available && d < 155 && !(g.stars && isOpenSky(p.s))) {
         const k = g.capsules.indexOf(c)
         dots.forEach((id, i) => {
           const pod = g.capsules[k + i]
           if (pod) {
             $(id).hidden = false
-            $(id).style.background="#"+itemColors[pod.item].toString(16).padStart(6,"0")
+            $(id).style.background = '#' + itemColors[pod.item].toString(16).padStart(6, '0')
             place(id, pod.x, pod.y)
           }
         })
@@ -986,7 +1250,7 @@ function hud(p) {
   if (time - lastUI < 0.045) return
   lastUI = time
   if (isCombat()) {
-    const amount = squeeze(p.s, g.time)
+    const amount = radarRadius > R ? 0 : squeeze(p.s, g.time)
     $('boundary').style.width = $('boundary').style.height = (1 - amount / R) * 100 + '%'
     $('boundary').hidden = amount < 0.15
     if (!isV2()) {
@@ -1026,8 +1290,8 @@ function hud(p) {
     fmt(g.time) +
     '<br>最快 ' +
     (isFinite(best) ? fmt(best) : '—') +
-    '　金环 ' +
-    Math.ceil(wrap(gate.s - p.s)) +
+    (wave ? '　浪峰 ' : vortex ? (g.poseidon ? '　神殿 ' : '　出水 ') : g.tide && gate.s>=1100 && gate.s<(g.poseidon ? 2900 : 1900) ? '　水环 ' : g.stars && gate.mini ? '　星核 ' : '　金环 ') +
+    Math.ceil(vortex ? 2650-along : wrap(gate.s - p.s)) +
     ' m'
   $('ranks').hidden = isSolo()
   if (!isSolo())
@@ -1068,11 +1332,38 @@ function hud(p) {
           : cells > 0
             ? '可点火　◆ ' + cells + ' / 3'
             : '充能中　' + Math.round((fuel / V2_CELL) * 100) + '%'
+    if (g.clouds && along >= 350 && along < 1500) {
+      const run = g.clouds[p.i]
+      const cue = run.airborne ? '腾空　·　自动落地'
+        : run.riding ? along<1140 ? '正前方　云浪' : along<1340 ? '右侧　云浪 ↗' : '冲浪　↑ 离云'
+        : along<650 ? '登天之路' : along<1000 ? '↓ 俯冲　自动接浪' : '回中接浪'
+      $('state').innerText = cue
+    } else if(g.skyPull && along>=350 && along<1500){
+      const h = clearance(p,g.time), pull=g.skyPull[p.i]
+      const cue=along<650?'登天之路':pull<0?'气流托举':pull>0?'完美拉升':along<870?'↓ 下压俯冲':along<1080 && p.v>=108 ? (along>=910 && h<=6.7 ? '↑ 拉升后回中' : '准备拉升'):h<1?'极限掠云':h<4?'贴云疾飞':'↓ 接近云面'
+      $('state').innerText=cue+(along<870?'':'　'+h.toFixed(1)+' m')
+    }
+    if(g.dragon && along>=1420 && along<2350){
+      const d=g.dragon[p.i]
+      const t=clamp((along-1900)/300,0,1)*Math.PI*2
+      const angle=Math.atan2(3.6*Math.sin(t*1.5)-p.y,6.2*Math.sin(t)-p.x)
+      const toward='→↗↑↖←↙↓↘'[(Math.round(angle*4/Math.PI)+8)%8]
+      $('state').innerText=along<1530?'回中　·　准备御风'
+        :along<1900?'御风 '+d.winds+'/3　'+(along<1550?'正中':along<1670?'↖ 左上':along<1800?'↗ 右上':'追龙')
+        :along<2200?(d.flow?'乘龙　':toward+' 金流　')+Math.round(d.trail)+' m'
+        :'穿日喷射'
+    }
+    const tideRun = g.poseidon?.[p.i]
+    if(tideRun && along>=1100 && along<2900) $('state').innerText='潮汐共鸣　'+tideRun.power+' / 30'
+    if(tideRun?.jet) $('state').innerText='海神喷射　'+(tideRun.jet/120).toFixed(2)+'s'
+    const star = g.stars?.[p.i]
+    if(star?.flow) $('state').innerText = '星流加速　' + (star.flow/120).toFixed(2) + 's'
+    if(star?.dock) $('state').innerText = '完美接入　' + (star.dock/120).toFixed(2) + 's'
     const ch = p.chain || 0
     $('chain').hidden = ch <= 0
     if (ch > 0) {
       $('chainVal').innerText = (ch >= 5 ? '✦ ' : '') + 'CHAIN ×' + ch
-      $('chainFill').style.width = Math.round(clamp((p.chain_timer || 0) / 240, 0, 1) * 100) + '%'
+      $('chainFill').style.width = Math.round(clamp((p.chain_timer || 0) / (g.aurora && star?.flow && wrap(p.s) >= 2435 && wrap(p.s) < 2650 ? 300 : 240), 0, 1) * 100) + '%'
       $('chain').className = ch >= 5 ? 'tier5' : ch >= 3 ? 'tier3' : ''
     }
     const dticks = p.draft_ticks || 0
@@ -1117,7 +1408,10 @@ function hud(p) {
     )
     .join('')
   place('dot', p.x, p.y)
-  place('ring', gate.x, gate.y)
+  $('radar').classList.toggle('maelstrom', !!vortex)
+  $('ring').hidden=!!vortex || !!g.aurora && wrap(p.s)>=1550 && wrap(p.s)<2110
+  if (g.stars && isOpenSky(p.s) && !gate.mini) place('ring', 0, 0)
+  else place('ring', gate.x, gate.y)
 }
 
 function frame(now) {
@@ -1149,9 +1443,10 @@ function frame(now) {
   }
   push()
   if (ctx) {
-    engine.frequency.setTargetAtTime(48 + p.v * 1.24, ctx.currentTime, 0.06)
+    const wet = g.tide && wrap(p.s) >= 1100 && wrap(p.s) < (g.poseidon ? 2900 : g.abyss ? 2650 : 1900)
+    engine.frequency.setTargetAtTime(wet ? 32 + p.v * .56 : 48 + p.v * 1.24, ctx.currentTime, 0.06)
     volume.gain.setTargetAtTime(
-      appStore.sound && mode === 'play' ? (p.boost ? 0.052 : 0.026) : 0,
+      appStore.sound && mode === 'play' ? g.skyPull && wrap(p.s)>650 && wrap(p.s)<720 ? .002 : wet ? .012 : (p.boost ? 0.052 : 0.026) : 0,
       ctx.currentTime,
       0.065,
     )

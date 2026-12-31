@@ -18,7 +18,10 @@ struct Seeker {
   int id, owner, target, born, freeze;
   double s, x, y, ax, ay;
 };
-struct Mine { int id,owner,born,index; double s,x,y; };
+struct Mine {
+  int id, owner, born, index;
+  double s, x, y;
+};
 struct Capsule {
   int item;
   double s, x, y;
@@ -59,7 +62,7 @@ template <class F> int run(F decide) {
       for (auto &v : o.inventory)
         std::cin >> v.item >> v.collected >> v.target >> v.warp >> v.canDrop;
       int count;
-      if (!(std::cin >> count) || count < 0 || count > 30 || count%3)
+      if (!(std::cin >> count) || count < 0 || count > 30 || count % 3)
         return 1;
       o.capsules.resize(count);
       for (auto &c : o.capsules)
@@ -69,9 +72,11 @@ template <class F> int run(F decide) {
       o.seekers.resize(count);
       for (auto &s : o.seekers)
         std::cin >> s.id >> s.owner >> s.target >> s.born >> s.freeze >> s.s >> s.x >> s.y >> s.ax >> s.ay;
-      if(!(std::cin>>count)||count<0||count>96)return 1;
+      if (!(std::cin >> count) || count < 0 || count > 96)
+        return 1;
       o.mines.resize(count);
-      for(auto &a:o.mines)std::cin>>a.id>>a.owner>>a.born>>a.index>>a.s>>a.x>>a.y;
+      for (auto &a : o.mines)
+        std::cin >> a.id >> a.owner >> a.born >> a.index >> a.s >> a.x >> a.y;
     }
     if (!std::cin)
       return 1;

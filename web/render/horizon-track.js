@@ -1,13 +1,14 @@
+import { isRiftTrack, celestialEnd, frostEnd } from '../game'
 import { shapedCollar } from './circuit/worlds'
 import * as T from 'three'
-import { N, R, length, frame, nodes, TAU, wrap, spacing, throat, track } from '../game'
+import { N, R, length, frame, nodes, TAU, wrap, spacing, throat, track, isOpenSky } from '../game'
 import { visibleStrip, wallGLSL } from './circuit/path'
 
 // Keep the gameplay wall (and its hit/squeeze inputs) independent of the
 // hardware outside it. Surface coordinates close on integer periods in both axes.
 export function horizonField(uniforms) {
   return new T.ShaderMaterial({
-    uniforms: { ...uniforms, circumference: { value: TAU * R } },
+    uniforms: { ...uniforms, waterEnd: {value:track.id==='atlantis-poseidon'?2900:track.id === 'atlantis-abyss'?2650:track.id==='atlantis-tide'?1900:0}, rift: { value: isRiftTrack() }, circumference: { value: TAU * R } },
     transparent: true,
     depthWrite: false,
     side: T.DoubleSide,
@@ -45,6 +46,9 @@ export function horizonField(uniforms) {
       varying vec3 eye, outward;
       varying float compression;
       uniform float time,at,lapsize,circumference;
+      uniform vec2 openSky;
+      uniform bool rift; uniform float waterEnd;
+      uniform vec2 reboot;
       uniform vec4 hit[8],pace,shock,wall;
       uniform int hits;
       uniform float lapAge,launch,theme;
@@ -55,6 +59,14 @@ export function horizonField(uniforms) {
       float repeatDist(float t){return abs(fract(t+.5)-.5);}
       void main(){
         float s=st.x, a=st.y;
+        if(s>550. && s<${frostEnd()}.) discard;
+        if(s>350. && s<${celestialEnd()}. ) discard;
+        float gapRim=0.;
+        if(openSky.y>openSky.x){
+          if(s>openSky.x&&s<openSky.y) discard;
+          float dEdge=min(abs(s-openSky.x),abs(s-openSky.y));
+          gapRim=exp(-dEdge*.85)*(0.85+0.35*sin(a*37.6991-time*5.));
+        }
         float along=(fract((s-at)/lapsize+.5)-.5)*lapsize;
         float gap=abs(along);
         float fade=(1.-smoothstep(90.,195.,gap))*smoothstep(.55,3.,eye.z);
@@ -170,6 +182,56 @@ export function horizonField(uniforms) {
         if(launch<0.)flag=mix(flag,vec3(.06,.48,.97),.19);
         if(launch>=0.&&launch<1.)flag=mix(flag,vec3(.08,1.,.49),.6);
         col=mix(col,flag,start*.84);
+        float left=openSky.x-s;
+        if(rift && left>=0. && left<180.){
+          float alarm=1.-smoothstep(20.,180.,left);
+          vec2 tile=uv-g/vec2(1.,1.73205);
+          float hash=fract(sin(dot(floor(tile*2.+.5),vec2(13.31,35.87)))*937.5);
+          float fault=alarm*(.5+.5*sin(13.*hash+4.*time+.28*left));
+          float cut=step(left,hash*9.);
+          float live=1.-smoothstep(.4,.86,fault)*.86;
+          float chase=pow(.5+.5*cos(left*.43+time*8.),5.);
+          vec3 amber=vec3(1.,.058+.29*chase,.014);
+          col=mix(col,amber,alarm*.87);
+          alpha*=mix(1.,live,alarm)*(1.-cut);
+          float surge=alarm*(rim*1.65+guide+glow)*(.5+1.4*chase)*live;
+          float crack=alarm*alarm*step(.78,hash)*line*(.45+.5*fault);
+          col=(col*alpha+amber*surge+vec3(.38,.7,1.)*crack)/max(.001,alpha+surge+crack);
+          alpha+=surge+crack;
+          gapRim=0.;
+        }
+        float into=s-openSky.y;
+        if(reboot.x>.5 && into>=0. && into<120.){
+          // Race-distance driven for deterministic pause and seek. Wake each
+          // bank just ahead of the pilot, then sweep the seam down the tube.
+          float head=max(0.,at-openSky.y)*1.38+12.;
+          float bank=floor(into/12.)*12.;
+          float wakeUp=smoothstep(bank,bank+13.,head);
+          float endFade=1.-smoothstep(94.,120.,into);
+          alpha*=mix(1.,.18+.82*wakeUp,endFade);
+          float front=exp(-abs(into-head)*.26);
+          float halo=exp(-abs(into-head+8.)*.12);
+          float edge=exp(-abs(mod(into+.3,12.)-.3)*3.);
+          float light=endFade*(front*(.16+line*.96+rim)+halo*(.13+edge*.64+glow)*wakeUp);
+          vec3 restart=mix(vec3(.05,.94,1.),vec3(1.,.71,.21),reboot.y);
+          col=(col*alpha+restart*light)/max(.001,alpha+light);
+          alpha+=light;
+        }
+        if(gapRim>.01){
+          vec3 rimCol=mix(vec3(.18,.88,1.),vec3(.88,.98,1.),clamp(gapRim,0.,1.));
+          col=mix(col,rimCol,min(1.,gapRim*.92));
+          alpha+=gapRim*.85;
+        }
+        if(s>1100. && s<waterEnd){
+          vec2 uvw=vec2(s*.26,a*25.1327);
+          uvw+=.6*sin(uvw.yx+time*.67)+.24*cos(uvw*3.-time*.73);
+          vec2 ca=sin(uvw*3.+time*.8)+cos(uvw.yx*2.-time*.6);
+          float light=.04/(.04+abs(ca.x+ca.y));
+          float film=.023+.18*light;
+          alpha*=.38;
+          col=(col*alpha+vec3(.06,.85,.77)*film)/(alpha+film);
+          alpha+=film;
+        }
         gl_FragColor=vec4(col,min(1.,alpha+start)*fade);
         #include <colorspace_fragment>
       }`,
@@ -238,7 +300,7 @@ function spines(uniforms) {
     }
   const setRange = visibleStrip(geo, idx, 160, 160)
   const mat = new T.ShaderMaterial({
-    uniforms: { ...uniforms, lap: { value: length } },
+    uniforms: { ...uniforms, rift: { value: isRiftTrack() }, lap: { value: length } },
     side: T.DoubleSide,
     transparent: true,
     forceSinglePass: true,
@@ -257,12 +319,19 @@ function spines(uniforms) {
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position-contraction*radial,1.);
       }`,
     fragmentShader: `
-      uniform float time,lap,theme;
+      uniform float time,lap,theme,at;
+      uniform vec2 reboot;
+      uniform bool rift;
+      uniform vec2 openSky;
       uniform vec3 enamel,beam,inlay,tip;
       varying vec3 detail;
       varying float range;
       void main(){
         if(range<.005)discard;
+        float sPos=detail.x*lap;
+        if(sPos>550. && sPos<${frostEnd()}.) discard;
+        if(sPos>350. && sPos<${celestialEnd()}. ) discard;
+        if(openSky.y>openSky.x&&sPos>openSky.x&&sPos<openSky.y)discard;
         float u=detail.x*floor(lap/8.+.5);
         float x=abs(detail.y);
         float seam=abs(fract(u+.5)-.5);
@@ -277,6 +346,19 @@ function spines(uniforms) {
         if(x<.077)c=mix(mix(beam,tip,power),vec3(1.,.13,.04),smoothstep(.4,4.,detail.z));
         if(seam<.015&&x<.077)c*=.42;
         if(x>.115&&x<.19&&seam>.05&&seam<.13)c=tip;
+        float left=openSky.x-sPos;
+        if(rift && left>0. && left<180. && x<.077){
+          c=mix(c,vec3(1.,.06+.42*power,.01),1.-smoothstep(44.,180.,left));
+        }
+        float into=sPos-openSky.y;
+        if(reboot.x>.5 && into>=0. && into<120. && x<.077){
+          float front=max(0.,at-openSky.y)*1.38+12.;
+          float bank=floor(into/12.)*12.;
+          float live=smoothstep(bank,bank+12.,front);
+          vec3 flash=mix(vec3(.2,1.,1.),vec3(1.,.68,.1),reboot.y);
+          vec3 powered=mix(c,flash,exp(-abs(front-into)*.1));
+          c=mix(mix(vec3(.025,.08,.18),powered,live),c,smoothstep(96.,120.,into));
+        }
         gl_FragColor=vec4(c,range);
         #include <colorspace_fragment>
       }`,
@@ -384,6 +466,7 @@ export function horizonHardware(uniforms, spec) {
     for (let i = 0; i < count; i++) {
       if ((i % 4 === 0) !== major) continue
       const s = (length * (i + 0.44)) / count
+      if ((s>550 && s<frostEnd()) || (s>350 && s<celestialEnd()) || (track.id==='atlantis-poseidon' && s>2660 && s<2990) || isOpenSky(s) || (isRiftTrack() && Math.abs(s - track.zones[0].s0) < 150)) continue
       if (track.planes.some((f) => Math.abs(wrap(s - f * length + length / 2) - length / 2) < 13)) continue
       const h = frame(s)
       const matrix = new T.Matrix4().makeBasis(h.r, h.u, h.t.clone().negate()).setPosition(h.c)
@@ -433,8 +516,9 @@ export function horizonHardware(uniforms, spec) {
       spine.syncWall(at.value)
       for (const { mesh, frames } of batches) {
         let n = 0
+        const useSqueeze = g.combat || (g.rules ?? 1) >= 2
         for (const f of frames) {
-          if (g.combat && f.iris) continue
+          if (useSqueeze && f.iris) continue
           const ds = wrap(f.s - at.value + length * 0.5) - length * 0.5
           if (ds >= -52 && ds <= 205) mesh.setMatrixAt(n++, f.matrix)
         }

@@ -64,6 +64,7 @@ static void generate(Track &tr, vector<Vec> pts, int n) {
   for (int i = 0; i < n; i++) {
     auto &p = ns[i];
     p.r = p.r.rotate(p.t, twist * i / n);
+    if (tr.id == "celestial-stairway" || tr.id == "frostheim-waltz" || tr.id == "frostheim-drift" || tr.id == "celestial-dragon") p.r = p.t.cross({0,1,0}).unit();
     p.u = p.r.cross(p.t);
     auto k = (ns[(i + 1) % n].t - ns[(i + n - 1) % n].t) * (n / (2 * tr.length));
     p.kx = k.dot(p.r);
@@ -71,6 +72,7 @@ static void generate(Track &tr, vector<Vec> pts, int n) {
   }
 }
 double Track::squeeze(double s, double time) const {
+  if (auto *z = zoneAt(s); z && (z->id == "sanctum-v1" || z->id == "tide-v1" || z->id == "stairway-v1" || z->id == "frost-v2" || z->id == "frost-v1" || z->id == "dragon-v1")) return 0.;
   double spacing = length / bands, d = s - offset * length, band = floor(d / spacing + .5);
   double f = clamp((39 - std::abs(d - band * spacing)) / 25, 0., 1.);
   return f * f * (3 - 2 * f) * (depth + pulse * cos(time * frequency + band * tau / 3 - 2.95));
@@ -80,14 +82,26 @@ static bool supportedWorld(const string &w) {
                                            "celestial",     "frostheim", "evergreen"};
   return std::find(std::begin(worlds), std::end(worlds), w) != std::end(worlds);
 }
+static bool supportedZone(const string &k) {
+  static constexpr const char *kinds[] = {"open-sky",     "center-axle", "current-vortex",
+                                          "plunge-drop",  "ice-barrier", "split-fork"};
+  return std::find(std::begin(kinds), std::end(kinds), k) != std::end(kinds);
+}
 Track::Track(string key, bool bake) {
   check(!key.empty() && key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") == string::npos,
         "id");
   string base = "assets/tracks/" + key;
-  J j = J::parse(std::ifstream(base + ".json"));
+  std::ifstream source(base + ".json");
+  if (!source) {
+    base = "assets/tracks/archive/" + key;
+    source.open(base + ".json");
+  }
+  check(bool(source), "missing " + key);
+  J j = J::parse(source);
   id = j.at("id");
   name = j.at("name");
   world = j.at("world");
+  tag = j.value("tag", string{});
   version = j.at("version");
   radius = j.at("radius");
   bands = j.at("bands");
@@ -136,12 +150,37 @@ Track::Track(string key, bool bake) {
     last = f;
   }
   check(last == 1, "finish");
+  auto toMeters = [&](double v) { return v < 1. ? v * length : v; };
+  if (j.contains("zones")) {
+    for (auto &zk : j.at("zones")) {
+      Zone z;
+      z.id = zk.at("id");
+      z.kind = zk.at("kind");
+      z.s0 = toMeters(zk.at("s0").get<double>());
+      z.s1 = toMeters(zk.at("s1").get<double>());
+      z.param = zk.value("param", 0.);
+      check(!z.id.empty() && supportedZone(z.kind) && z.s0 > 0 && z.s1 > z.s0 + 10 && z.s1 < length, "zone");
+      zones.push_back(std::move(z));
+    }
+    j["zones"] = zones;
+  }
+  if (j.contains("capsules")) {
+    for (auto &cv : j.at("capsules")) {
+      double cs = toMeters(cv.get<double>());
+      check(cs > 0 && cs < length, "capsule");
+      capsule_marks.push_back(cs);
+    }
+  }
   for (auto &p : j.at("gates")) {
     Gate g;
-    auto toMeters = [&](double v) { return v < 1. ? v * length : v; };
     if (p.is_object()) {
       g.s = toMeters(p.at("s").get<double>());
       g.seeded = true;
+      g.mini = p.value("mini", false);
+      if (p.contains("phase_deg")) {
+        g.phase_deg = p.at("phase_deg").get<double>();
+        g.has_phase = true;
+      }
       if (p.contains("radial")) {
         g.r_min = p.at("radial").at(0).get<double>();
         g.r_max = p.at("radial").at(1).get<double>();
@@ -152,16 +191,26 @@ Track::Track(string key, bool bake) {
       g.x = p.at(1).get<double>();
       g.y = p.at(2).get<double>();
     }
-    double max_sq =
-        squeeze(g.s, (2.95 - floor((g.s / length - offset) * bands + .5) * tau / 3) / frequency);
-    check(g.s > 0 && g.s < length && (gates.empty() || g.s > gates.back().s + 4) &&
-              (g.seeded ? (radius - max_sq >= 3.85 + .5) : (hypot(g.x, g.y) + 3.85 <= radius - max_sq)),
+    const Zone *gz = zoneAt(g.s);
+    bool open_sky = gz && gz->kind == "open-sky";
+    bool no_squeeze = gz && (gz->kind == "open-sky" || gz->kind == "center-axle");
+    if (p.is_object() && p.contains("radius"))
+      g.radius = p.at("radius").get<double>();
+    else
+      g.radius = (open_sky && g.mini) ? v2_open_mini_radius : v2_gate_radius;
+    double g_rad = g.radius;
+    double eff_r = open_sky ? radius + (gz->param > 0 ? gz->param : 20.) : radius;
+    double max_sq = no_squeeze ? 0.
+                               : squeeze(g.s, (2.95 - floor((g.s / length - offset) * bands + .5) * tau / 3) /
+                                                  frequency);
+    check(g.s > 0 && g.s < length && g_rad >= 1.5 && g_rad <= 7.5 &&
+              (gates.empty() || g.s > gates.back().s + 4) &&
+              (g.seeded ? (eff_r - max_sq >= g_rad + .5) : (hypot(g.x, g.y) + g_rad <= eff_r - max_sq)),
           "gate");
     gates.push_back(g);
   }
   check(!gates.empty() && grid.size() == 8 && frequency > 0, "layout");
   if (j.contains("rails")) {
-    auto toMeters = [&](double v) { return v < 1. ? v * length : v; };
     for (auto &rk : j.at("rails")) {
       Rail r;
       r.id = rk.at("id");

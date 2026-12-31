@@ -1,3 +1,9 @@
+import { frostStage } from './frost'
+import { ascension } from './ascension'
+import { stairway } from './stairway'
+import { tideStage } from './tide'
+import { orbitalDock } from './orbitalDock'
+import { gravityStage } from './gravity'
 import { lacquer, motes } from './worlds'
 import { lanes } from './lanes'
 import * as T from 'three'
@@ -8,6 +14,8 @@ import { trackAtlas, visibleStrip, disposeTree } from './path'
 import { streams } from './flow'
 import { irises } from './iris'
 import { starGates } from './gates'
+import { openSkyLandmarks } from './openSky'
+import { clockworkAxleStage } from './clockworkAxle'
 import { raceWorks } from './race'
 
 function buildWall(uniforms) {
@@ -56,17 +64,34 @@ export function createCircuit(parent, spec) {
   const atlas = trackAtlas(),
     signals = circuitSignals()
   const uniforms = { ...signals.uniforms, ...atlas.uniforms, ...lacquer(spec) }
+  uniforms.reboot = { value: new T.Vector2() }
+  const ice = frostStage(uniforms)
+  if (ice) group.add(ice.group)
+  const heaven = ascension(uniforms)
+  if (heaven) group.add(heaven.group)
+  const sky = stairway(uniforms)
+  if (sky) group.add(sky.group)
+  const tide = tideStage(uniforms)
+  if (tide) group.add(tide.group)
+  const dock = orbitalDock(uniforms)
+  if (dock) group.add(dock.group)
   const field = buildWall(uniforms)
   const hardware = horizonHardware(uniforms, spec)
   const flow = streams(uniforms),
     iris = irises(uniforms)
   const works = raceWorks(uniforms, spec)
   const gates = starGates(uniforms)
+  const gravity = gravityStage(uniforms)
+  const voidMarks = openSkyLandmarks(uniforms)
+  const axleStage = clockworkAxleStage(uniforms)
   const corridors = lanes(uniforms)
   group.add(
     motes(uniforms),
     corridors.group,
     gates.group,
+    voidMarks.group,
+    gravity.group,
+    axleStage.group,
     field.mesh,
     hardware.group,
     flow,
@@ -79,16 +104,26 @@ export function createCircuit(parent, spec) {
     update(g, me, countdown, dt, free) {
       atlas.update(g)
       signals.update(g, me, countdown, dt)
+      uniforms.reboot.value.set(g.stars ? 1 : 0, g.stars?.[me.i]?.dock ? 1 : 0)
+      ice?.update(g, me)
+      heaven?.update(g, me)
+      sky?.update(g, me)
+      tide?.update(g, me, signals.events, free)
+      dock?.update(g, me)
       field.update(me.s)
       hardware.update(g)
       flow.visible = !free && !me.done && countdown <= 0
       iris.update(g, me)
       works.update(g, me, free)
       gates.update(g, me, signals.events)
+      voidMarks.update(me, g)
+      gravity.update(g, me)
+      axleStage.update(g, me, signals.events)
       corridors.update(g, me, signals.events)
     },
     dispose() {
       group.removeFromParent()
+      heaven?.dispose()
       works.dispose()
       hardware.dispose()
       field.mesh.removeFromParent()

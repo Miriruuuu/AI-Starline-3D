@@ -190,57 +190,76 @@ int main() {
     check(p[2].v == 23 && p[2].received == 2 && p[1].tags > 0, "strongest only");
   }
   {
-    auto r=duel(0);
-    r.inventory[0].item=warpItem;
+    auto r = duel(0);
+    r.inventory[0].item = warpItem;
     r.step(fire);
-    check(r.inventory[0].warp==180 && r.players[0].bumps==0 && !r.inventory[0].item,"phase through pilot");
-    auto &p=r.players[0];
-    r.players[1].done=1;
-    for(int i=1;i<180;++i){
-      p.x=p.y=p.vx=p.vy=0;
+    check(r.inventory[0].warp == 180 && r.players[0].bumps == 0 && !r.inventory[0].item,
+          "phase through pilot");
+    auto &p = r.players[0];
+    r.players[1].done = 1;
+    for (int i = 1; i < 180; ++i) {
+      p.x = p.y = p.vx = p.vy = 0;
       r.step({});
-      check(p.v<=145. && r.inventory[0].warp==180-i,"warp timer and cap");
+      check(p.v <= 145. && r.inventory[0].warp == 180 - i, "warp timer and cap");
     }
-    check(p.v==145.,"top speed");
+    check(p.v == 145., "top speed");
     r.step({});
-    check(!r.inventory[0].warp && p.v<145. && p.v>140.,"smooth release");
+    check(!r.inventory[0].warp && p.v < 145. && p.v > 140., "smooth release");
   }
   {
-    auto r=duel(25);
-    auto &p=r.players[0];
-    p.x=12.75;p.vx=20;
-    r.inventory[0].item=warpItem;
+    auto r = duel(25);
+    auto &p = r.players[0];
+    p.x = 12.75;
+    p.vx = 20;
+    r.inventory[0].item = warpItem;
     r.step(fire);
-    check(!r.inventory[0].warp && !r.inventory[0].item,"wall ends warp");
+    check(!r.inventory[0].warp && !r.inventory[0].item, "wall ends warp");
   }
   {
-    auto r=duel(50);
-    auto &p=r.players[0];
-    r.inventory[0].item=mineItem;
-    p.s=tr.offset*tr.length+3;
+    auto r = duel(50);
+    auto &p = r.players[0];
+    r.inventory[0].item = mineItem;
+    p.s = tr.offset * tr.length + 3;
     r.step(fire);
-    check(r.mines.empty() && r.inventory[0].item,"narrow throat retains mine");
-    p.s=145;r.step({});r.step(fire);
-    check(r.mines.size()==3 && !r.inventory[0].item && !r.canDrop(p),"deploy and reserve space");
-    std::array<Vec,8>a{};
-    auto m=r.mines[0];
-    auto &q=r.players[1];
-    for(auto *x:{&p,&q}){
-      x->s=m.s;x->x=m.x;x->y=m.y;
-      a[x->i]={x->s,x->x,x->y};
+    check(r.mines.empty() && r.inventory[0].item, "narrow throat retains mine");
+    p.s = 145;
+    r.step({});
+    r.step(fire);
+    check(r.mines.size() == 3 && !r.inventory[0].item && !r.canDrop(p), "deploy and reserve space");
+    std::array<Vec, 8> a{};
+    auto m = r.mines[0];
+    auto &q = r.players[1];
+    for (auto *x : {&p, &q}) {
+      x->s = m.s;
+      x->x = m.x;
+      x->y = m.y;
+      a[x->i] = {x->s, x->x, x->y};
     }
-    r.tick=m.born+mineArm-1;
-    r.items({},a);
-    check(r.mines.size()==3 && q.received==0,"arming grace");
+    r.tick = m.born + mineArm - 1;
+    r.items({}, a);
+    check(r.mines.size() == 3 && q.received == 0, "arming grace");
     r.tick++;
-    r.inventory[1].warp=120;
-    r.items({},a);
-    check(r.mines.size()==2 && !p.received && q.received==1 && p.tags==1 && q.v<41,"armed, independent, warp vulnerable, owner immune");
-    r.tick=m.born+mineLife;
-    r.items({},a);
-    check(r.mines.empty(),"expire");
+    r.inventory[1].warp = 120;
+    r.items({}, a);
+    check(r.mines.size() == 2 && !p.received && q.received == 1 && p.tags == 1 && q.v < 41,
+          "armed, independent, warp vulnerable, owner immune");
+    r.tick = m.born + mineLife;
+    r.items({}, a);
+    check(r.mines.empty(), "expire");
   }
-  for (auto id : {"arc", "wave", "chord"}) {
+  {
+    Track leap("horizon-leap");
+    Race r(leap, cfg);
+    auto &p = r.players[0];
+    p.s = leap.length * .50;
+    p.x = 22.;
+    p.y = 0;
+    check(r.canDrop(p), "open sky room");
+    r.inventory[0].item = mineItem;
+    r.step(fire);
+    check(r.mines.size() == 3 && r.mines[0].x > 20, "mine stays on open sky flight line");
+  }
+  for (auto id : {"arc", "wave", "horizon-leap"}) {
     Track t(id);
     Race r(t, cfg);
     Tape rec(r);

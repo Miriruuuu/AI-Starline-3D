@@ -17,7 +17,7 @@ double ms(Clock::time_point t) {
 int main(int argc, char **argv) try {
   Config c;
   c.contest = true;
-  string track = "arc", save, verify, bake, inspect, observe;
+  string track, save, verify, bake, inspect, observe;
   int pilot=0;
   vector<string> paths;
   vector<int> seeds;
@@ -112,6 +112,7 @@ int main(int argc, char **argv) try {
               << " events\n";
     return 0;
   }
+  if (track.empty()) track = c.rules >= 2 ? "horizon-aurora" : "arc";
   Track t(track, !bake.empty());
   if (!bake.empty()) {
     std::ofstream out(bake);

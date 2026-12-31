@@ -1,4 +1,9 @@
 #include "starline/core.hpp"
+#include "starline/sanctum.hpp"
+#include "starline/gravity.hpp"
+#include "starline/abyss.hpp"
+#include "starline/stairway.hpp"
+#include "starline/ascension.hpp"
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -8,6 +13,483 @@ void require(bool ok, string msg) {
     throw std::runtime_error(msg);
 }
 int main() try {
+  {
+    Track track("frostheim-waltz");
+    Config cfg;
+    cfg.mode="solo";
+    cfg.rules=2;
+    require(track.length>3900 && track.squeeze(2850,1.)==0., "expanded frozen canyon");
+    for (int level=1;level<=3;++level) {
+      Race r(track,cfg);
+      auto &p=r.players[0];
+      auto &d=r.drift[0];
+      p.s=985.;
+      p.v=90.;
+      d.ticks=level==1 ? 66 : level==2 ? 150 : 220;
+      d.direction=1;
+      const int carry=d.ticks*2/3;
+      Commands cmd{};
+      cmd[0].x=-1.;
+      r.step(cmd);
+      require(d.jet==36+20*level && d.level==level && d.ticks>=carry && r.driftChain[0]==1,
+              "all tiers fire and carry at a real reversal");
+      for(int i=0;i<48;++i) {
+        cmd[0].x=-cmd[0].x;
+        r.step(cmd);
+      }
+      require(r.driftChain[0]==1 && d.jet==36+20*level-48,"no farming with steering jitter");
+      for(int i=0;i<100;++i) r.step({});
+      require(!r.driftChain[0],"broken drift clears streak");
+    }
+  }
+  {
+    Track ice("frostheim-drift");
+    Config cfg;
+    cfg.mode = "solo";
+    cfg.rules = 2;
+    Race r(ice,cfg);
+    auto &p = r.players[0];
+    p.s=751.;
+    p.v=79.;
+    Commands input{};
+    for(int i=0;i<210;++i){
+      input[0].x=.27;
+      r.step(input);
+    }
+    require(r.drift[0].ticks>=204 && ice.squeeze(785., 1.)==0., "ice sustained drift");
+    for(int i=0;i<72;++i) r.step({});
+    require(r.drift[0].jet && r.drift[0].level==3 && p.v>110., "ice rainbow release");
+    Race rescue(ice,cfg);
+    auto &q = rescue.players[0];
+    q.s=765.;
+    q.v=79.;
+    input[0].x=1.;
+    for(int i=0;i<108;++i) rescue.step(input);
+    auto &slide=rescue.drift[0];
+    int earned=slide.ticks;
+    require(earned>=54 && q.x<11., "full steering still charges on ice");
+    input[0].x=-1.;
+    for(int i=0;i<36;++i) rescue.step(input);
+    require(slide.ticks>=54 && slide.ticks<earned && !slide.jet, "correction preserves tier");
+    for(int i=0;i<8;++i) rescue.step({});
+    require(!slide.jet && slide.ticks>=54, "crossing neutral does not release");
+    input[0].x=.5;
+    for(int i=0;i<10;++i) rescue.step(input);
+    require(!slide.gap && !slide.jet && slide.ticks>=earned, "drift resumes after rescue");
+    for(int i=0;i<20;++i) rescue.step({});
+    require(slide.jet && !slide.ticks, "intentional neutral releases drift");
+    Race idle(ice,cfg);
+    idle.players[0].s=550.;
+    for(int i=0;i<3000 && idle.players[0].s<2300.;++i){
+      idle.step({});
+      require(!idle.drift[0].ticks && !idle.drift[0].jet, "no automatic drift bonus");
+    }
+  }
+  {
+    Track track("celestial-dragon");
+    require(track.at(2200.).c.y - track.at(1500.).c.y > 230., "celestial ascent");
+    require(track.squeeze(1800., 1.) == 0., "wind wells stay open");
+    Config cfg;
+    cfg.mode = "solo";
+    cfg.rules = 2;
+    for (bool follow : {false,true}) {
+      Race r(track,cfg);
+      auto &p=r.players[0];
+      p.s=1501.;
+      p.y=-5.;
+      p.v=149.;
+      for (int i=0;i<1500 && p.s<2200.;++i) {
+        Commands cmd{};
+        if(follow){
+          auto q=heaven::target(p.s+(p.s>1850.?46.:0.));
+          cmd[0].x=clamp((q.x-p.x)*.16-p.vx*.05,-.45,.45);
+          cmd[0].y=clamp((q.y-p.y)*.16-p.vy*.05,-.45,.45);
+        }
+        r.step(cmd);
+      }
+      auto &d=r.dragon[0];
+      require(d.winds==3 && p.s>=2200. && p.v>=165., "wind chain to sun");
+      require(d.trail>(follow?270.:130.) && d.trail<=300.001,"dragon wake distance");
+      require(p.v==heaven::power(d),"sun impulse");
+    }
+    Race miss(track,cfg);
+    auto &p=miss.players[0];
+    p.s=1549.9;
+    p.v=105.;
+    p.x=9.;
+    miss.step({});
+    require(!miss.dragon[0].winds && p.v>100.,"miss wind safely");
+    p.s=2199.9;
+    miss.step({});
+    require(p.v==138.,"base sun launch");
+  }
+  {
+    Track track("celestial-stairway");
+    require(track.at(650.).c.y - track.at(1050.).c.y > 240., "real sky drop");
+    require(track.squeeze(1050., 1.) == 0., "clear cloud deck");
+    Config cfg;
+    cfg.rules = 2;
+    cfg.mode = "solo";
+    for (double stick : {0., -1.}) {
+      for (double line : {-5.,4.5}) {
+        Race r(track,cfg);
+        auto &p=r.players[0];
+        p.s=650.;
+        p.v=60.;
+        int jumps=0, lands=0;
+        for(int i=0;i<1600 && p.s<1490.;i++) {
+          Commands cmd{};
+          cmd[0].y=stick;
+          if(p.s>=1150.)cmd[0].x=clamp((line-p.x)*.2-p.vx*.08,-.75,.75);
+          bool air=r.clouds[0].airborne;
+          r.step(cmd);
+          require(r.skyPull[0]==0,"automatic catch without perfect pull or sink");
+          jumps+=!air && r.clouds[0].airborne;
+          lands+=air && !r.clouds[0].airborne;
+        }
+        require(p.s>=1490. && r.clouds[0].riding && jumps==(line<0?1:2) && lands==jumps,"surf line and landing");
+      }
+    }
+    {
+      Race r(track, cfg);
+      auto &p = r.players[0];
+      p.s = 940.;
+      p.v = 140.;
+      p.y = -8.;
+      Commands cmd{};
+      cmd[0].y = .6;
+      r.step(cmd);
+      require(r.skyPull[0] > 0 && r.clouds[0].riding, "perfect pull still rewarded");
+      for (int i=0; i<125; ++i) r.step(cmd);
+      require(!r.clouds[0].riding && p.y > 0., "deliberate climb");
+      for (int i=0; i<170; ++i) r.step({});
+      require(r.clouds[0].riding && p.y < -2., "neutral recapture");
+    }
+    cfg.legacyGlide = true;
+    // A held dive must not bounce repeatedly after a missed or successful pull.
+    for (bool lift : {false, true}) {
+      for (int phase = 0; phase < 12; ++phase) {
+        Race r(track, cfg);
+        r.tick = phase * 75;
+        auto &p = r.players[0];
+        p.s = 650.;
+        p.v = 60.;
+        int falls = 0;
+        for (int i = 0; i < 1600 && p.s < 1490.; ++i) {
+          Commands cmd{};
+          cmd[0].y = lift && p.s >= 950. && p.s < 995. ? .6 : -1.;
+          bool clear = r.skyPull[0] >= 0;
+          r.step(cmd);
+          falls += clear && r.skyPull[0] < 0;
+        }
+        require(p.s >= 1490. && falls == (lift ? 0 : 1), "stable held dive");
+      }
+    }
+    for (int mode = 0; mode < 3; ++mode) {
+      Race r(track, cfg);
+      auto &p = r.players[0];
+      p.s = 650.;
+      p.v = 60.;
+      bool sank = false, lifted = false;
+      for (int i = 0; i < 1500 && p.s < 1440.; ++i) {
+        Commands cmd{};
+        if (mode && !sank && !lifted)
+          cmd[0].y = mode == 1 && p.s >= 960. ? .5 : -1.;
+        r.step(cmd);
+        sank |= r.skyPull[0] < 0;
+        lifted |= r.skyPull[0] > 0;
+      }
+      require(p.s >= 1440. && p.y > sky::deck(p.s,p.x,r.time()), "neutral ground effect");
+      require(lifted == (mode == 1) && sank == (mode == 2), "neutral, pull and recovery");
+    }
+  }
+  {
+    Track track("atlantis-poseidon");
+    Config cfg;
+    cfg.rules = 2;
+    cfg.mode = "solo";
+    Race r(track, cfg);
+    auto &p = r.players[0];
+    p.s = 2649.95;
+    p.v = 100.;
+    p.x = 6.;
+    p.vy = -10.;
+    r.abyss[0].eddy = 89;
+    r.step({});
+    require(r.resonance[0] == 2 && !r.jet[0], "carry spiral power into temple");
+    r.resonance[0] = 29;
+    for (int i = 16; i < 22; ++i) {
+      auto gate = r.gates[i];
+      p.s = gate.s - .1;
+      p.x = gate.x;
+      p.y = gate.y;
+      p.vx = p.vy = 0.;
+      r.step({});
+    }
+    require(r.resonance[0] == 30 && p.rings == 6, "six rising pulses with power cap");
+    p.s = 2899.9;
+    r.step({});
+    require(p.v == 154. && r.jet[0] == 132, "full tidal jet");
+    p.s = track.length - .1;
+    r.step({});
+    require(!r.jet[0] && !r.resonance[0], "new lap resets temple");
+    p.s = track.length + 2899.9;
+    p.v = 39.;
+    r.step({});
+    require(p.v == 124. && r.jet[0] == 72, "missed rings do not lock exit");
+  }
+  {
+    Track track("atlantis-abyss");
+    Config cfg;
+    cfg.rules = 2;
+    cfg.mode = "solo";
+    Race r(track, cfg);
+    auto &p = r.players[0];
+    auto &a = r.abyss[0];
+    for (int i = 0; i < 3; ++i) {
+      p.s = sea::front(i, 0) - .1;
+      p.x = i == 1 ? -10. : sea::x[i];
+      p.y = sea::y[i];
+      p.vx = p.vy = 0.;
+      p.v = 80.;
+      r.step({});
+      require(a.beat == i + 1 && a.rides == (i == 1 ? 0 : 1), "moving crest hit and miss");
+      require(i == 1 ? p.v < 100. : p.v == 136., "wave reward");
+    }
+    p.s = 2310.;
+    p.x = p.y = p.vx = p.vy = 0.;
+    r.step({});
+    require(a.recovery && p.vx > 0., "vortex ejects at origin");
+    p.x = 6.;
+    p.vy = -10.;
+    double fast = sea::speed(p);
+    p.vy = 10.;
+    require(fast > 120. && sea::speed(p) < 80., "clockwise current");
+    p.vy = -10.;
+    p.vx = 0.;
+    a.eddy = 89;
+    r.step({});
+    require(a.eddy == 90, "spiral credit");
+    p.s = 2649.95;
+    r.step({});
+    require(!a.beat && !a.eddy && !a.recovery, "surfacing clears wake");
+  }
+  {
+    Track track("atlantis-tide");
+    Config cfg;
+    cfg.rules = 2;
+    cfg.mode = "solo";
+    Race r(track, cfg);
+    auto &p = r.players[0];
+    p.s = 1100.;
+    p.v = 80.;
+    for (int i = 0; i < 60; ++i) r.step({});
+    require(p.v == 39. && track.squeeze(1250., 0.) == 0., "submerged cruise");
+    auto cross = [&](int gate, double error) {
+      auto g = r.gates[gate];
+      p.s = g.s - .1;
+      p.x = g.x + error;
+      p.y = g.y;
+      p.vx = p.vy = 0.;
+      p.v = 39.;
+      r.step({});
+    };
+    cross(4, 0.);
+    require(p.v == 124. && r.swimRun[0] == 1, "water impulse");
+    for (int i = 0; i < 65; ++i) r.step({});
+    require(p.v > 39. && p.v < 95., "water coast");
+    cross(5, 0.);
+    cross(6, 0.);
+    require(r.swimRun[0] == 3 && r.bubbleTicks[0] == 90, "cavitation");
+    cross(7, 8.);
+    require(r.swimRun[0] == 0 && p.v == 39., "miss keeps cruise");
+    cross(8, 5.8);
+    require(p.v == 106., "edge recovery");
+    cross(15, 0.);
+    p.s = 1899.9;
+    r.step({});
+    require(!r.swimRun[0] && !r.bubbleTicks[0] && p.v > 100., "surface retains momentum");
+  }
+  {
+    Track track("horizon-rift");
+    Config cfg;
+    cfg.rules = 2;
+    cfg.mode = "solo";
+    Race r(track, cfg);
+    auto &p = r.players[0];
+    auto &run = r.rift[0];
+    auto set = [&](double d, double speed = 0.) {
+      p.s = 1500.;
+      auto f = gravity::sample(400., p);
+      p.x = d * f.x;
+      p.y = d * f.y;
+      p.vx = speed * f.x;
+      p.vy = speed * f.y;
+    };
+    p.v = 66;
+    set(19);
+    r.step({});
+    require(run.charge == 2 && p.v > 66 && p.vx < 0, "gravity pull and charge");
+    set(23);
+    r.step({});
+    require(run.charge == 6, "deep current");
+    set(9, -10);
+    r.step({});
+    require(!run.flight && !run.charge, "early exit");
+    run.charge = 240;
+    set(10.01, -10);
+    r.step({});
+    require(run.spent && run.flight == 144 && p.v >= 124 && p.chain == 1, "gravity release");
+    set(19);
+    r.step({});
+    require(!run.charge && p.v > 124, "no double cash out");
+    set(27, 8);
+    r.step({});
+    require(!run.flight && !p.chain && p.v <= 38 && run.recoil == 108 && p.vx > 25, "overload");
+    set(28);
+    r.step({});
+    require(run.recoil == 107, "overload immunity");
+    Commands held{};
+    held[0].x = -1;
+    for (int i = 0; i < 106; ++i)
+      r.step(held);
+    require(gravity::sample(p.s - 1100, p).depth < 15 && !run.charge, "safety pull defeats held input");
+    p.s = track.length - .01;
+    p.plane = 3;
+    r.step({});
+    require(!run.spent && !run.recoil, "new lap resets gravity");
+  }
+  {
+    Track t("horizon-rift");
+    Config c;
+    c.rules = 2;
+    c.mode = "solo";
+    Race r(t, c);
+    auto &p = r.players.front();
+    auto &stars = r.stars[0];
+    for (int i = 0; i < 7; i++) {
+      auto g = r.gates[4 + i];
+      p.s = g.s - .1;
+      p.x = g.x + (i == 6 ? 7. : 0.);
+      p.y = g.y;
+      p.v = 80;
+      p.vx = p.vy = 0;
+      r.step({});
+      require(stars.streak == (i == 6 ? 0 : i + 1), "consecutive stars");
+      require((stars.flow > 0) == (i >= 5), "sixth star flow");
+    }
+    for (int i = 0; i < 3; ++i) {
+      Race dock(t, c);
+      auto &q = dock.players[0];
+      q.s = 2099.9;
+      q.v = 80;
+      q.x = i == 1 ? 6 : 0;
+      q.vx = i == 2 ? 20 : 0;
+      dock.step({});
+      require((dock.stars[0].dock > 0) == (i == 0), "capture position and heading");
+      require((q.v > 90) == (i == 0), "capture kick");
+      dock.step({});
+      require(dock.stars[0].dock == (i == 0 ? 95 : 0), "single plane reward");
+    }
+  }
+  {
+    Track t("horizon-aurora");
+    Config c;
+    c.rules = 2;
+    c.mode = "solo";
+    Race r(t, c);
+    auto &p = r.players.front();
+    auto &bank = r.starEnergy[0];
+    for (int i = 0; i < 12; i++) {
+      auto g = r.gates[i + 4];
+      p.s = g.s - .1;
+      p.x = g.x + (i == 2 ? 9. : 0.);
+      p.y = g.y;
+      p.vx = p.vy = 0;
+      p.v = 96;
+      r.step({});
+      require(bank == min(9, i + 1 - (i >= 2)), "persistent star bank");
+    }
+    p.s = 1549.8;
+    r.step({});
+    require(!r.stars[0].streak && !r.stars[0].flow && bank == 9, "separate river");
+    for (int k = 0; k < 4; ++k) {
+      Race lap(t, c);
+      auto &q = lap.players[0];
+      lap.starEnergy[0] = 3 * k;
+      lap.rift[0].charge = 240;
+      q.s = 2000;
+      q.v = 90;
+      auto f = gravity::sample(gravity::phase(900.), q);
+      q.x = 10.01 * f.x;
+      q.y = 10.01 * f.y;
+      q.vx = -10 * f.x;
+      q.vy = -10 * f.y;
+      lap.step({});
+      require(lap.rift[0].flight == std::array{144, 180, 216, 264}[k] &&
+                  q.v == std::array{124., 124., 130., 135.}[k],
+              "energy tiers");
+    }
+    p.s = 2213.95;
+    p.x = p.y = p.vx = p.vy = 0;
+    p.v = 140;
+    bank = 3;
+    r.rift[0].flight = 12;
+    r.step({});
+    require(bank == 3 && r.stars[0].streak == 1 && p.v > 130, "aurora preserves sling");
+    p.plane = 3;
+    p.s = t.length - .1;
+    r.step({});
+    require(bank == 0, "bank clears on lap");
+    Race bridge(t, c);
+    auto &q = bridge.players[0];
+    q.s = 2434.8;
+    q.v = 105;
+    bridge.stars[0].streak = 5;
+    bridge.step({});
+    require(bridge.stars[0].flow == 300 && q.chain_timer == 300, "last golden core");
+    for (int i = 0; i < 300 && q.s < 2650; i++)
+      bridge.step({});
+    require(q.s >= 2650 && !bridge.stars[0].flow && bridge.stars[0].dock && q.chain == 2,
+            "connected perfect dock");
+  }
+  {
+    Track cathedral("clockwork-sanctum");
+    const auto &z = cathedral.zones.front();
+    require(z.s1 - z.s0 == 1350 && cathedral.squeeze(.55 * cathedral.length, 0.) == 0., "gallery clearance");
+    Config cfg;
+    cfg.rules = 2;
+    cfg.mode = "solo";
+    auto cross = [&](int k, int tick, double r, double angle, int best = 0) {
+      Race race(cathedral, cfg);
+      auto &p = race.players[0];
+      race.tick = tick;
+      race.bestWindowRun[0] = best;
+      p.s = z.s0 + sanctum::marks[k] - .2;
+      p.v = 60;
+      p.x = r * cos(angle);
+      p.y = r * sin(angle);
+      p.fuel = 0;
+      race.step({});
+      return p;
+    };
+    for (int j = 0; j < 3; j++) {
+      auto f = sanctum::face(5, 0.);
+      auto p = cross(5, 0, 7., f.hand[j]);
+      require(p.hits == 1 && std::abs(p.v - (j == 0 ? 36. : j == 1 ? 48. : 54.)) < .01, "hand penalty");
+      require(f.contact(17 * sanctum::reach[j] + .05, f.hand[j], 17.) < 0, "clear tip");
+    }
+    require(sanctum::face(0, 0).hands == 1 && sanctum::face(2, 0).hands == 2, "hand progression");
+    auto f = sanctum::face(0, 0.);
+    require(cross(0, 0, 8., f.window).burst == 54, "steam window");
+    require(cross(9, 720, 6.9, 0.).burst == 180 && cross(9, 360, 0., 0.).burst == 72, "midnight cycle");
+    require(cross(0, 0, 8., f.window + .76).burst == 54 && cross(0, 0, 8., f.window + .82).burst == 0,
+            "90 degree window");
+    require(cross(9, 240, 3.9, tau / 4).hits == 0 && cross(9, 240, 0., 0.).burst == 72, "permanent gold");
+    require(cross(9, 720, 2., 0., 6).burst == 216 && cross(9, 420, 2., 0., 6).burst == 108, "streak reward");
+    require(cross(9, 239, 6., 0.).burst == 180 && cross(9, 240, 6., 0.).burst != 180, "midnight close");
+    require(cross(9, 0, 8., tau / 4).hits == 1, "stacked hands only hit once");
+  }
   Track arc("arc"), wave("wave"), baked("arc", true);
   std::cout << "length " << arc.length << " " << wave.length << " bake diff " << baked.length - arc.length
             << std::endl;
@@ -232,8 +714,8 @@ int main() try {
     std::cout << "v2 M1 tests OK\n";
 
     // --- Gameplay v2 M2 boundary tests (Magnetic Star-Rail, Ricochet Pad, Starline Chain) ---
-    Track chord("chord");
-    require(chord.rails.size() == 3 && chord.length > 650 && chord.length < 950, "chord track");
+    Track chord("horizon-leap");
+    require(chord.rails.size() == 4 && chord.length > 2600 && chord.length < 3200, "horizon-leap track");
 
     // 1. Seeded track layout determinism + 90..180 deg hard clamp + different seeds vary layout
     {
@@ -322,11 +804,11 @@ int main() try {
     }
     require(rCh.players[0].chain == 0, "v2 chain timeout");
 
-    // 4. Complete 3-lap v2 race on chord
+    // 4. Complete 3-lap v2 race on horizon-leap
     Race rChord(chord, c2);
-    while (!rChord.finished() && rChord.tick < 20000)
+    while (!rChord.finished() && rChord.tick < 25000)
       rChord.step(rChord.bots());
-    require(rChord.finished(), "v2 chord finish");
+    require(rChord.finished(), "v2 horizon-leap finish");
     std::cout << "v2 M2 tests OK\n";
 
     // --- Gameplay v2 M3a tests (Burst Trails, Slipstream Drafting, Slingshot, Anti-Farm) ---

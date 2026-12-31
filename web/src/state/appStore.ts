@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { catalog, track, LAPS, clamp } from '../../game'
+import { catalog, allTracks, track, LAPS, clamp } from '../../game'
 import { isWorldId, type WorldId } from '../../worlds/registry'
 import { defaultPilotForSlot, findPilot } from './pilotCatalog'
 import { getCraftSpec } from '../../render/crafts/registry'
@@ -13,6 +13,7 @@ export interface TrackSummary {
   id: string
   name: string
   world: string
+  tag?: string
   length: number
   modes: RaceMode[]
 }
@@ -40,7 +41,7 @@ export const appStore = reactive({
   craftId: getCraftSpec(localStorage.getItem('starline.craft')).id,
 
   laps: LAPS,
-  rules: (localStorage.getItem('starline.rules') === '1' ? 1 : 2) as RulesVersion,
+  rules: 2 as RulesVersion,
   assist: localStorage.assist !== 'false',
   bot: false,
   ghost: '',
@@ -131,7 +132,7 @@ export function parseReplayFile(file: string): ParsedReplay {
     const ts = Number(m[1])
     const d = new Date(ts)
     const pad = (n: number) => String(n).padStart(2, '0')
-    const trackMeta = appStore.tracks.find((t) => t.id === m[2])
+    const trackMeta = (allTracks as TrackSummary[]).find((t) => t.id === m[2])
     return {
       file,
       timestamp: ts,

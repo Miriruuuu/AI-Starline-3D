@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { TAU, R, length, clamp, wrap, squeeze } from '../../game'
+import { TAU, R, length, clamp, wrap, isOpenSky, squeeze } from '../../game'
 
 // The host also sends the last second of events on seek. Keep immutable facts
 // and derive ages from race time so pause, single-step and focus changes work.
@@ -8,6 +8,9 @@ const kinds = new Set([
   'seeker_wall',
   'blast',
   'gate',
+  'star_core',
+  'perfect_dock',
+  'dock',
   'burst',
   'ricochet',
   'rail_attach',
@@ -63,7 +66,7 @@ export function circuitSignals() {
     const s = wrap(p.s),
       rad = Math.hypot(p.x, p.y)
     const wallDistance = R - (g.combat ? squeeze(s, now) : 0) - 1.24 - rad
-    const contact = 1 - T.MathUtils.smoothstep(wallDistance, 0.06, 3.4)
+    const contact = g.rift && isOpenSky(s) ? 0 : 1 - T.MathUtils.smoothstep(wallDistance, 0.06, 3.4)
     const angle = Math.atan2(p.y, p.x)
     const drift = rad > 0.01 ? (p.x * p.vy - p.y * p.vx) / (rad * rad) : 0
     wall.set(angle, contact, drift, p.rail_attached ? 1 : 0)

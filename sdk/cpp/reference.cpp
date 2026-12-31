@@ -26,9 +26,10 @@ int main() {
     if (o.rules >= 2)
       return pilot::Action{steer(p.x, p.vx, o.kx, o.gx), steer(p.y, p.vy, o.ky, o.gy),
                            p.cd <= 0 && p.energy >= 1.0 && bend < 55 && o.gap > 45, false,
-                           !o.inventory.empty() && (o.inventory[o.me].target >= 0 ||
-                           (o.inventory[o.me].item==9 && !o.inventory[o.me].warp) ||
-                           (o.inventory[o.me].item==4 && o.inventory[o.me].canDrop)) &&
+                           !o.inventory.empty() &&
+                               (o.inventory[o.me].target >= 0 ||
+                                (o.inventory[o.me].item == 9 && !o.inventory[o.me].warp) ||
+                                (o.inventory[o.me].item == 4 && o.inventory[o.me].canDrop)) &&
                                (o.tick / o.interval) % 2 == 0};
     return pilot::Action{steer(p.x, p.vx, o.kx, o.gx), steer(p.y, p.vy, o.ky, o.gy),
                          p.energy > 8 && bend < 55, bend > 87, bool(o.battle)};

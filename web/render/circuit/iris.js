@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { R, TAU, spacing, throat, wrap, length, track, squeeze } from '../../game'
+import { R, TAU, spacing, throat, wrap, length, track, squeeze, isNoSqueezeZone } from '../../game'
 import { Foundry, align, metal } from './foundry'
 
 function mould() {
@@ -107,10 +107,11 @@ export function irises(uniforms) {
     return { s, matrix: align(s) }
   })
   function update(g, p) {
-    mesh.visible = g.combat
+    mesh.visible = Boolean(g.combat || (g.rules ?? 1) >= 2)
     if (!mesh.visible) return
     let n = 0
     for (const { s, matrix } of slots) {
+      if (isNoSqueezeZone(s)) continue
       const d = Math.abs(wrap(s - p.s + length / 2) - length / 2)
       if (d > 156) continue
       mesh.setMatrixAt(n, matrix)

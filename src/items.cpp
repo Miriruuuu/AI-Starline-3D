@@ -12,21 +12,28 @@ void aim(Seeker &m, const Player &p) {
 } // namespace
 // Keep the full triangle inside the narrowest possible tube at this station.
 // Even at minimum clearance, the opposite side leaves a route outside blast range.
-static double mineRoom(const Track &tr,double s){
-  double spacing=tr.length/tr.bands;
-  double d=std::abs(std::remainder(s-tr.offset*tr.length,spacing));
-  double f=clamp((39-d)/25,0.,1.);
-  return tr.radius-1.24-f*f*(3-2*f)*(tr.depth+tr.pulse);
+static double mineRoom(const Track &tr, double s, bool legacy) {
+  if (auto *z = tr.zoneAt(s); !legacy && z && z->kind == "open-sky") {
+    double f = clamp((z->s1 - tr.wrap(s)) / 55., 0., 1.);
+    return tr.radius - 1.24 + (z->param > 0 ? z->param : 20.) * f * f * (3 - 2 * f);
+  }
+  if (auto *z = tr.zoneAt(s); z && z->id == "sanctum-v1") return tr.radius - 1.24;
+  double spacing = tr.length / tr.bands;
+  double d = std::abs(std::remainder(s - tr.offset * tr.length, spacing));
+  double f = clamp((39 - d) / 25, 0., 1.);
+  return tr.radius - 1.24 - f * f * (3 - 2 * f) * (tr.depth + tr.pulse);
 }
 bool Race::canDrop(const Player &p) const {
-  double s=p.s-3.;
-  if(p.done || inventory.empty() || mineRoom(tr,s)<7.) return false;
-  for(auto &m:mines)
-    if(tick-m.born<mineLife && std::abs(tr.delta(m.s-s))<72.)return false;
+  double s = p.s - 3.;
+  if (p.done || inventory.empty() || mineRoom(tr, s,cfg.legacyZones) < 7.)
+    return false;
+  for (auto &m : mines)
+    if (tick - m.born < mineLife && std::abs(tr.delta(m.s - s)) < 72.)
+      return false;
   return true;
 }
 int Race::targetFor(const Player &p) const {
-  if (p.done || inventory.empty() || inventory[p.i].item!=seekerItem)
+  if (p.done || inventory.empty() || inventory[p.i].item != seekerItem)
     return -1;
   int best = -1;
   std::tuple<double, double, int> score;
@@ -53,17 +60,21 @@ void Race::items(const Commands &cmd, const std::array<Vec, 8> &before) {
     p.prev_fire = cmd[p.i].fire;
     if (!use || p.done || !inventory[p.i].item)
       continue;
-    if(inventory[p.i].item==warpItem)continue;
-    if(inventory[p.i].item==mineItem){
-      if(!canDrop(p)){emit("mine_blocked",p);continue;}
-      inventory[p.i].item=0;
-      double s=p.s-3.,a=atan2(p.y,p.x),radius=2.2;
-      double offset=clamp(hypot(p.x,p.y)-radius,0.,mineRoom(tr,s)-radius);
-      emit("mine_drop",p);
-      for(int j=0;j<3;j++){
-        double b=a+j*tau/3;
-        double x=offset*cos(a)+radius*cos(b), y=offset*sin(a)+radius*sin(b);
-        mines.push_back({++seq,p.i,tick,j,s,x,y});
+    if (inventory[p.i].item == warpItem)
+      continue;
+    if (inventory[p.i].item == mineItem) {
+      if (!canDrop(p)) {
+        emit("mine_blocked", p);
+        continue;
+      }
+      inventory[p.i].item = 0;
+      double s = p.s - 3., a = atan2(p.y, p.x), radius = 2.2;
+      double offset = clamp(hypot(p.x, p.y) - radius, 0., mineRoom(tr, s,cfg.legacyZones) - radius);
+      emit("mine_drop", p);
+      for (int j = 0; j < 3; j++) {
+        double b = a + j * tau / 3;
+        double x = offset * cos(a) + radius * cos(b), y = offset * sin(a) + radius * sin(b);
+        mines.push_back({++seq, p.i, tick, j, s, x, y});
       }
       continue;
     }
@@ -99,40 +110,51 @@ void Race::items(const Commands &cmd, const std::array<Vec, 8> &before) {
   struct Hit {
     double loss = 0, dx = 0, dy = 0;
     int owner = -1, id = -1;
-    bool mine=false;
+    bool mine = false;
   };
   std::array<Hit, 8> hits{};
-  std::erase_if(mines,[&](const Mine &m){
-    int age=tick-m.born;
-    if(age>=mineLife)return true;
-    if(age<mineArm)return false;
+  std::erase_if(mines, [&](const Mine &m) {
+    int age = tick - m.born;
+    if (age >= mineLife)
+      return true;
+    if (age < mineArm)
+      return false;
     // Continuous first entry into an armed sphere, including across the lap seam.
-    double u=2;
-    int trigger=-1;
-    for(auto &q:players){
-      if(q.done || q.i==m.owner)continue;
-      auto &a=before[q.i];
-      Vec d{tr.delta(a.x-m.s),a.y-m.x,a.z-m.y};
-      Vec v{q.s-a.x,q.x-a.y,q.y-a.z};
-      double A=v.dot(v),B=d.dot(v),C=d.dot(d)-mineTrigger*mineTrigger;
-      if(C>0 && (B>=0 || B*B<A*C))continue;
-      double t=C<=0?0.:(-B-sqrt(max(0.,B*B-A*C)))/A;
-      if(t<=1 && t<u){u=t;trigger=q.i;}
+    double u = 2;
+    int trigger = -1;
+    for (auto &q : players) {
+      if (q.done || q.i == m.owner)
+        continue;
+      auto &a = before[q.i];
+      Vec d{tr.delta(a.x - m.s), a.y - m.x, a.z - m.y};
+      Vec v{q.s - a.x, q.x - a.y, q.y - a.z};
+      double A = v.dot(v), B = d.dot(v), C = d.dot(d) - mineTrigger * mineTrigger;
+      if (C > 0 && (B >= 0 || B * B < A * C))
+        continue;
+      double t = C <= 0 ? 0. : (-B - sqrt(max(0., B * B - A * C))) / A;
+      if (t <= 1 && t < u) {
+        u = t;
+        trigger = q.i;
+      }
     }
-    if(trigger<0)return false;
-    events.push_back({tick,++seq,"mine_blast",m.owner,trigger,double(m.id),m.s,m.x,m.y});
-    for(auto &q:players){
-      if(q.done || q.i==m.owner || q.shield>0)continue;
-      auto &a=before[q.i];
-      double dz=tr.delta(a.x+(q.s-a.x)*u-m.s);
-      double x=a.y+(q.x-a.y)*u-m.x,y=a.z+(q.y-a.z)*u-m.y;
-      double d=hypot(dz,hypot(x,y));
-      if(d>=mineBlast)continue;
-      double loss=20*min(1.,(mineBlast-d)/(mineBlast-mineTrigger));
-      auto &h=hits[q.i];
-      if(h.loss>loss || (h.loss==loss && h.id<m.id))continue;
-      double angle=hypot(x,y)>.001?atan2(y,x):tau*q.id/8.;
-      h={loss,.65*loss*cos(angle),.65*loss*sin(angle),m.owner,m.id,true};
+    if (trigger < 0)
+      return false;
+    events.push_back({tick, ++seq, "mine_blast", m.owner, trigger, double(m.id), m.s, m.x, m.y});
+    for (auto &q : players) {
+      if (q.done || q.i == m.owner || q.shield > 0)
+        continue;
+      auto &a = before[q.i];
+      double dz = tr.delta(a.x + (q.s - a.x) * u - m.s);
+      double x = a.y + (q.x - a.y) * u - m.x, y = a.z + (q.y - a.z) * u - m.y;
+      double d = hypot(dz, hypot(x, y));
+      if (d >= mineBlast)
+        continue;
+      double loss = 20 * min(1., (mineBlast - d) / (mineBlast - mineTrigger));
+      auto &h = hits[q.i];
+      if (h.loss > loss || (h.loss == loss && h.id < m.id))
+        continue;
+      double angle = hypot(x, y) > .001 ? atan2(y, x) : tau * q.id / 8.;
+      h = {loss, .65 * loss * cos(angle), .65 * loss * sin(angle), m.owner, m.id, true};
     }
     return true;
   });
@@ -172,7 +194,11 @@ void Race::items(const Commands &cmd, const std::array<Vec, 8> &before) {
     // Swept crossing of the moving target plane, clipped at first wall contact.
     double u = ds >= gap + advance - 1e-10 ? clamp(gap / max(1e-12, ds - advance), 0., 1.) : 1.;
     auto outside = [&](double t) {
-      return hypot(m.x + t * dx, m.y + t * dy) >= tr.radius - tr.squeeze(m.s + t * ds, time() - (1 - t) * dt);
+      double s = m.s + t * ds;
+      const auto *zone = tr.zoneAt(s);
+      if (!cfg.legacyZones && zone && zone->kind == "open-sky")
+        return false;
+      return hypot(m.x + t * dx, m.y + t * dy) >= tr.radius - tr.squeeze(s, time() - (1 - t) * dt);
     };
     bool wall = outside(u);
     if (wall) {
@@ -231,8 +257,11 @@ void Race::items(const Commands &cmd, const std::array<Vec, 8> &before) {
     p.shield = .75;
     ++p.received;
     ++players[h.owner].tags;
-    events.push_back(
-        {tick, ++seq, h.mine ? "mine_hit" : h.loss == 25 ? "direct" : "impact", h.owner, p.i, double(h.id), p.s, p.x, p.y});
+    events.push_back({tick, ++seq,
+                      h.mine         ? "mine_hit"
+                      : h.loss == 25 ? "direct"
+                                     : "impact",
+                      h.owner, p.i, double(h.id), p.s, p.x, p.y});
   }
 
   for (auto &p : players) {
@@ -270,7 +299,8 @@ void Race::items(const Commands &cmd, const std::array<Vec, 8> &before) {
 
 void Race::itemBot(const Player &p, PilotAction &a) const {
   const auto &slot = inventory[p.i];
-  a.fire = !p.prev_fire && (targetFor(p)>=0 || (slot.item==warpItem && !slot.warp) || (slot.item==mineItem && canDrop(p)));
+  a.fire = !p.prev_fire && (targetFor(p) >= 0 || (slot.item == warpItem && !slot.warp) ||
+                            (slot.item == mineItem && canDrop(p)));
   if (!slot.item) {
     double best = 1e9;
     for (int k = 0; k < int(capsules.size()); ++k) {
@@ -287,16 +317,21 @@ void Race::itemBot(const Player &p, PilotAction &a) const {
       a.y = (9 * (c.y - p.y) - 3.6 * p.vy + n.ky * p.v * p.v * .78) / 48;
     }
   }
-  if(slot.warp){
-    auto &n=tr.at(p.s+p.v*.16);
-    a.x=(-p.x*6-p.vx*3+n.kx*5200.)/48;
-    a.y=(-p.y*6-p.vy*3+n.ky*5200.)/48;
+  if (slot.warp) {
+    auto &n = tr.at(p.s + p.v * .16);
+    a.x = (-p.x * 6 - p.vx * 3 + n.kx * 5200.) / 48;
+    a.y = (-p.y * 6 - p.vy * 3 + n.ky * 5200.) / 48;
   }
-  for(auto &m:mines){
-    double gap=tr.wrap(m.s-p.s);
-    if(m.owner==p.i || gap>70 || tick-m.born+gap*120/max(1.,p.v)<mineArm)continue;
-    double x=p.x+.22*p.vx-m.x,y=p.y+.22*p.vy-m.y;
-    if(hypot(x,y)<3.3){a.x=x>=0?.78:-.78;a.y=y>=0?.62:-.62;break;}
+  for (auto &m : mines) {
+    double gap = tr.wrap(m.s - p.s);
+    if (m.owner == p.i || gap > 70 || tick - m.born + gap * 120 / max(1., p.v) < mineArm)
+      continue;
+    double x = p.x + .22 * p.vx - m.x, y = p.y + .22 * p.vy - m.y;
+    if (hypot(x, y) < 3.3) {
+      a.x = x >= 0 ? .78 : -.78;
+      a.y = y >= 0 ? .62 : -.62;
+      break;
+    }
   }
   for (auto &m : seekers) {
     if (m.target != p.i || m.freeze < 0 || tick - m.freeze < 5 + (p.i % 4) * 3)

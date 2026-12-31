@@ -11,7 +11,7 @@ foreach($pkg in 'three','vue'){Copy-Item "web/node_modules/$pkg/LICENSE" "$dest/
 Invoke-Checked "./$BuildDir/starline_arena.exe" --bot "./$BuildDir/reference_bot.exe" --save "$dest/replays/reference.slr" --quiet
 Invoke-Checked "./$BuildDir/starline_arena.exe" --verify "$dest/replays/reference.slr"
 if ($Seeker) {
-  $record="$dest/replays/arc-battle-v2.slr"
+  $record="$dest/replays/arsenal-arc-v2.slr"
   Invoke-Checked "./$BuildDir/starline_arena.exe" --rules 2 --track arc --mode battle --save $record --quiet
   Invoke-Checked "./$BuildDir/starline_arena.exe" --verify $record
 }
